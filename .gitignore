@@ -1,20 +1,11 @@
-# Signing keys — NEVER commit private keys to a public repository
+# Private signing keys (never commit to GitHub)
 keys/
+*.key
 *.p12
 *.jks
 *.keystore
-*.key
+*.pass
 
-# Build outputs & temporary files
+# Build intermediates
 build/
 dist/
-*.apk
-*.dex
-*.jar
-*.class
-
-# OS & Python cache
-__pycache__/
-*.pyc
-.DS_Store
-Thumbs.db
