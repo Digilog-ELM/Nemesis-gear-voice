@@ -1,6 +1,6 @@
-package com.mq4.gearvoice.svc;
+package com.digilog.gearvoice.svc;
 
-import com.mq4.gearvoice.VoicePrefs;
+import com.digilog.gearvoice.VoicePrefs;
 
 /** Host JVM checks for gear announce rules, universal Gen5W decoding, Rear View Keep-On fix, and volume safety. */
 public final class GearVoiceHostTest {
@@ -23,11 +23,24 @@ public final class GearVoiceHostTest {
         attenuationNeverAmplifies();
         packAndGearValidation();
         localeDetectionAndDefaultPacks();
+        fastHoldsPerGear();
+        reverseLagNeverSaysDrive();
+        ambientStatusDecoding();
+        ambientFollowsGearAndRestoresOwner();
+        ambientRefusedAndUnsupported();
+        ambientOwnerMenuChangeIsKept();
+        ambientQuietUntilAppConnects();
+        launchWarning();
+        leverInReverseHoldsDrive();
+        texts();
+        leverParsing();
+        leverOnlyVetoes();
+        randomPackAndColors();
         System.out.println("GearVoiceHostTest: " + passed + " passed");
     }
 
     static void bootGearIsNotSpoken() {
-        GearAnnouncer a = new GearAnnouncer();
+        GearAnnouncer a = new GearAnnouncer(600L);
         eq(0, a.feed('P', 0));
         eq(0, a.feed('P', 700));
         eq('P', a.confirmedGear());
@@ -202,28 +215,390 @@ public final class GearVoiceHostTest {
 
     static void localeDetectionAndDefaultPacks() {
         // persist.sys.language takes precedence over Locale
-        eqObj(Boolean.TRUE, com.mq4.gearvoice.UiLang.isKoreanCode("ko", "en"));
-        eqObj(Boolean.TRUE, com.mq4.gearvoice.UiLang.isKoreanCode("ko_KR", "en_US"));
-        eqObj(Boolean.FALSE, com.mq4.gearvoice.UiLang.isKoreanCode("en", "ko"));
-        eqObj(Boolean.FALSE, com.mq4.gearvoice.UiLang.isKoreanCode("en_US", "ko_KR"));
+        eqObj(Boolean.TRUE, com.digilog.gearvoice.UiLang.isKoreanCode("ko", "en"));
+        eqObj(Boolean.TRUE, com.digilog.gearvoice.UiLang.isKoreanCode("ko_KR", "en_US"));
+        eqObj(Boolean.FALSE, com.digilog.gearvoice.UiLang.isKoreanCode("en", "ko"));
+        eqObj(Boolean.FALSE, com.digilog.gearvoice.UiLang.isKoreanCode("en_US", "ko_KR"));
         // Fallback to Locale when system property is empty
-        eqObj(Boolean.TRUE, com.mq4.gearvoice.UiLang.isKoreanCode("", "ko"));
-        eqObj(Boolean.FALSE, com.mq4.gearvoice.UiLang.isKoreanCode("", "en"));
-        eqObj(Boolean.FALSE, com.mq4.gearvoice.UiLang.isKoreanCode(null, null));
+        eqObj(Boolean.TRUE, com.digilog.gearvoice.UiLang.isKoreanCode("", "ko"));
+        eqObj(Boolean.FALSE, com.digilog.gearvoice.UiLang.isKoreanCode("", "en"));
+        eqObj(Boolean.FALSE, com.digilog.gearvoice.UiLang.isKoreanCode(null, null));
         // Initial default voice pack per language (1=Girl KO, 6=Female ENG)
         eq(1, VoicePrefs.getDefaultPack(true));
         eq(6, VoicePrefs.getDefaultPack(false));
         // Pack 3 localized name check
-        eqObj("Girl KO (사투리)", com.mq4.gearvoice.UiLang.packName(3, true));
-        eqObj("Girl KO (Dialect)", com.mq4.gearvoice.UiLang.packName(3, false));
-        eqObj("Robotics", com.mq4.gearvoice.UiLang.packName(8, false));
+        eqObj("Girl KO (사투리)", com.digilog.gearvoice.UiLang.packName(3, true));
+        eqObj("Girl KO (Dialect)", com.digilog.gearvoice.UiLang.packName(3, false));
+        eqObj("Robotics", com.digilog.gearvoice.UiLang.packName(8, false));
     }
 
     private static GearAnnouncer base(char g) {
-        GearAnnouncer a = new GearAnnouncer();
+        GearAnnouncer a = new GearAnnouncer(600L);
         a.feed(g, 0);
         a.feed(g, 700);
         return a;
+    }
+
+    static void fastHoldsPerGear() {
+        char[] to = {'P', 'R', 'N', 'D'};
+        int[] hold = {150, 250, 350, 450};
+        for (int i = 0; i < 4; i++) {
+            GearAnnouncer a = new GearAnnouncer();
+            char from = to[i] == 'P' ? 'D' : 'P';
+            a.feed(from, 0);
+            eq(0, a.feed(from, 450)); // baseline
+            eq(0, a.feed(to[i], 1000));
+            eq(0, a.feed(to[i], 1000 + hold[i] - 1));
+            eq(to[i], a.feed(to[i], 1000 + hold[i]));
+            eq(0, a.feed(to[i], 9000));
+        }
+    }
+
+    /** P to R on a real car: the gear reads as D for 410-615 ms. "Drive" must never reach the speakers. */
+    static void reverseLagNeverSaysDrive() {
+        java.util.Random rnd = new java.util.Random(7);
+        int early = 0, reverse = 0;
+        for (int i = 0; i < 20000; i++) {
+            GearAnnouncer a = new GearAnnouncer();
+            a.feed('P', 0);
+            a.feed('P', 450);
+            long lag = 2000 + 410 + rnd.nextInt(206);
+            long audible = -1;
+            char playing = 0;
+            for (long t = 1900 + rnd.nextInt(90); t < 4000; t += 83 + rnd.nextInt(10)) {
+                char g = t < 2000 ? 'P' : t < lag ? 'D' : 'R';
+                if (playing == 'D' && g == 'R' && t < audible) playing = 0; // VoiceService.dropOvertaken
+                if (playing == 'D' && t >= audible) early++;
+                char say = a.feed(g, t);
+                if (say != 0) {
+                    playing = say;
+                    audible = t + 230; // 80 ms channel settle + 150 ms silence at the start of each clip
+                }
+            }
+            if (playing == 'R') reverse++;
+        }
+        eq(0, early);
+        eq(20000, reverse);
+    }
+
+    // ---- v0.6.0: frames below are copied from real Palisade (8 bytes) and Sorento (9 bytes) logs ----
+
+    static void ambientStatusDecoding() {
+        String pali = "D/SystemService(  584): SYS_SML_STATUS_M_RESP: 0x6d 0xde 0x47 0xf0 0x0b 0xa2 0x00 0x88 ";
+        String sore = "D/SystemService(  783): SYS_SML_STATUS_M_RESP: 0x01 0xd0 0x01 0x70 0x01 0x57 0x0b 0x02 0xff ";
+        String none = "D/SystemService(  670): SYS_SML_STATUS_M_RESP: 0xff 0xff 0xff 0xff 0xff 0xff 0xff 0xff 0xff ";
+        rgb("[439, 484, 508]", AmbientControl.decode(AmbientControl.parseLogLine(pali)));
+        rgb("[500, 489, 479]", AmbientControl.decode(new int[]{0x7d, 0x1e, 0x97, 0x7c, 0x0b, 0xa2, 0, 0x88}));
+        rgb("[464, 368, 343]", AmbientControl.decode(AmbientControl.parseLogLine(sore)));
+        rgb("null", AmbientControl.decode(AmbientControl.parseLogLine(none)));
+        rgb("null", AmbientControl.decode(new int[]{255, 255, 255, 255, 255, 255, 255, 255}));
+        rgb("null", AmbientControl.decode(new int[]{1, 2}));
+        // v0.5.1: lengths no car has sent yet still read, by the values themselves
+        rgb("[464, 368, 343]", AmbientControl.decode(new int[]{0x01, 0xd0, 0x01, 0x70, 0x01, 0x57, 0x0b}));
+        rgb("[464, 368, 343]", AmbientControl.decode(new int[]{0x01, 0xd0, 0x01, 0x70, 0x01, 0x57, 0x0b, 0x02, 0xff, 0x00}));
+        rgb("[439, 484, 508]", AmbientControl.decode(new int[]{0x6d, 0xde, 0x47, 0xf0, 0x0b, 0xa2, 0x00}));
+        rgb("null", AmbientControl.decode(new int[]{255, 255, 255, 255, 255, 255, 255}));
+        rgb("null", AmbientControl.parseLogLine("V/SystemService( 584): [RCV] FUNC : [SYS_SML_STATUS_M_RESP(0x815d)]"));
+        rgb("null", AmbientControl.parseLogLine(null));
+    }
+
+    private static final class FakeCar implements AmbientControl.Lamp {
+        final java.util.List<String> sent = new java.util.ArrayList<String>();
+        int[] shown = {464, 368, 343};
+        int[] saved;
+        boolean accepts = true;
+        boolean answers = true;
+        AmbientControl control;
+        long now = 100000L;
+
+        FakeCar(int[] savedOwner) {
+            saved = savedOwner;
+            control = new AmbientControl(this, savedOwner);
+        }
+
+        public void color(int[] rgb) {
+            sent.add(java.util.Arrays.toString(rgb));
+            if (accepts) {
+                shown = rgb;
+                report();
+            }
+        }
+
+        int asks;
+
+        public void requestStatus() {
+            asks++;
+            if (answers) report();
+        }
+
+        public void saveOwner(int[] rgb) {
+            saved = rgb;
+        }
+
+        void report() {
+            control.onStatus(shown, true, now);
+        }
+
+        void run(char gear, int seconds) {
+            for (int i = 0; i < seconds * 5; i++) {
+                now += 200;
+                control.tick(true, gear, now);
+            }
+        }
+    }
+
+    private static final String ON = "1 5dde69 ff321d fff362 1020ef";
+    private static final String OFF = "0 5dde69 ff321d fff362 1020ef";
+
+    static void ambientFollowsGearAndRestoresOwner() {
+        FakeCar c = new FakeCar(null);
+        c.control.configure(ON);
+        c.run('P', 3);
+        rgb("[16, 32, 239]", c.shown);
+        rgb("[464, 368, 343]", c.saved);
+        c.run('D', 3);
+        rgb("[93, 222, 105]", c.shown);
+        eq(2, c.sent.size()); // one command per gear, no repeats
+        c.control.peek("b723ea", c.now);
+        c.run('D', 1);
+        rgb("[183, 35, 234]", c.shown);
+        c.run('D', 2);
+        rgb("[93, 222, 105]", c.shown);
+        c.control.configure(OFF);
+        c.run('D', 2);
+        rgb("[464, 368, 343]", c.shown);
+        rgb("null", c.saved);
+        int n = c.sent.size();
+        c.run('R', 3);
+        eq(n, c.sent.size());
+        c.control.configure("1 zzzzzz ff321d fff362 1020ef");
+        c.control.configure("1 5dde69");
+        c.run('R', 1);
+        eq(n, c.sent.size());
+    }
+
+    static void ambientRefusedAndUnsupported() {
+        FakeCar c = new FakeCar(null);
+        c.accepts = false;
+        c.control.configure(ON);
+        c.run('D', 5);
+        eq(3, c.sent.size()); // three tries, then quiet
+        eqObj("refused", c.control.result(c.now));
+        c.control.configure(OFF);
+        c.run('D', 5);
+        rgb("null", c.saved); // it still shows the owner's colour: nothing to restore
+
+        FakeCar none = new FakeCar(null);
+        none.answers = false;
+        none.control.configure(ON);
+        none.run('D', 30);
+        eq(0, none.sent.size());
+        eqObj("unknown", none.control.result(none.now));
+        eq(5, none.asks); // fast asks, then one every 30 s
+        none.run('D', 100);
+        eq(9, none.asks); // at 38, 68, 98 and 128 s
+        eqObj("unknown", none.control.result(none.now)); // no flicker back to "wait" after a slow ask
+        eq(0, none.sent.size()); // never a colour without the owner's own
+        none.answers = true; // a car that answers late (DN8 in 0.5.0 lost its tab here)
+        none.run('D', 31);
+        eqObj("ok", none.control.result(none.now));
+        rgb("[93, 222, 105]", none.shown);
+        rgb("[464, 368, 343]", none.saved);
+    }
+
+    static void ambientOwnerMenuChangeIsKept() {
+        FakeCar c = new FakeCar(null);
+        c.control.configure(ON);
+        c.run('D', 2);
+        int n = c.sent.size();
+        c.run('D', 5);
+        c.shown = new int[]{439, 484, 508};
+        c.report();
+        c.run('D', 5);
+        eq(n, c.sent.size()); // no fight with the owner's menu
+        rgb("[439, 484, 508]", c.saved);
+        c.run('P', 2);
+        rgb("[16, 32, 239]", c.shown);
+        c.control.disable();
+        c.run('P', 2);
+        rgb("[439, 484, 508]", c.shown);
+    }
+
+    static void ambientQuietUntilAppConnects() {
+        FakeCar c = new FakeCar(new int[]{439, 484, 508}); // rebooted while our blue was showing
+        c.shown = new int[]{16, 32, 239};
+        c.run('P', 10);
+        eq(0, c.sent.size());
+        c.control.configure(ON);
+        c.run('D', 2);
+        rgb("[93, 222, 105]", c.shown);
+        rgb("[439, 484, 508]", c.saved);
+    }
+
+    private static int floored(AccelWatch w, char gear, Float pedal, Float speed, long from, long to) {
+        int n = 0;
+        for (long t = from; t < to; t += 100) if (w.feed(gear, pedal, speed, t)) n++;
+        return n;
+    }
+
+    static void launchWarning() {
+        AccelWatch w = new AccelWatch();
+        eq(0, floored(w, 'D', 0f, 0f, 0, 1000));
+        eq(0, floored(w, 'D', 100f, 50f, 1000, 3000)); // off until the app says so
+        for (String bad : new String[]{"1 0", "1 130 90", "1 0 20", "1 0 101", "1 121 90", "2 0 90", "1 -5 90", ""}) w.configure(bad);
+        eqObj(Boolean.FALSE, w.enabled());
+        w.configure("1 120 90");
+        eq(0, floored(w, 'D', 100f, 50f, 3000, 9000)); // a constant value never arms it
+        eq(0, floored(w, 'D', 5f, 50f, 9000, 9500));
+        eq(0, floored(w, 'D', 95f, null, 9500, 10000)); // half a second first
+        eq(1, floored(w, 'D', 95f, null, 10000, 20000)); // speed does not matter
+        eq(0, floored(w, 'D', 75f, 50f, 20000, 21000));
+        eq(0, floored(w, 'D', 95f, 50f, 21000, 25000)); // not eased off far enough
+        eq(0, floored(w, 'D', 60f, 50f, 25000, 25100));
+        eq(1, floored(w, 'R', 89.6f, 3f, 25100, 30000));
+        eq(0, floored(w, 'P', 0f, 0f, 30000, 30500));
+        eq(0, floored(w, 'P', 100f, 0f, 30500, 33000)); // revving in P or N
+        eq(0, floored(w, 'N', 100f, 0f, 33000, 35000));
+        w.configure("1 20 50");
+        eq(0, floored(w, 'D', 10f, 10f, 35000, 35500));
+        eq(0, floored(w, 'D', 60f, 20.1f, 35500, 40000)); // overtaking on the road
+        eq(0, floored(w, 'D', 60f, null, 40000, 42000)); // speed unknown but required
+        eq(1, floored(w, 'D', 60f, 20f, 42000, 44000));
+        eq(0, floored(w, 'D', 10f, 0f, 44000, 44100));
+        eq(1, floored(w, 'R', 60f, 0f, 44100, 44900)); // standing still
+        eq(0, floored(w, 'D', null, 15f, 44900, 45000));
+        w.configure("0 15 50");
+        eqObj(Boolean.FALSE, w.enabled());
+        eq(0, VoicePrefs.clampStep(0, VoicePrefs.ACCEL_SPEED_MIN, VoicePrefs.ACCEL_SPEED_ANY));
+        launchOrMore();
+        eq(VoicePrefs.ACCEL_SPEED_ANY, AccelWatch.ANY_SPEED);
+        eq(15, VoicePrefs.clampStep(16, 0, 120));
+        eq(100, VoicePrefs.clampStep(105, 50, 100));
+        eq(50, VoicePrefs.clampStep(45, 50, 100));
+    }
+
+    /** v0.5.1: the owner can warn at the speed or faster instead, like 0.6. */
+    static void launchOrMore() {
+        AccelWatch w = new AccelWatch();
+        for (String bad : new String[]{"1 60 90 2", "1 60 90 1 1", "1 60 90 x", "1 60 90 "}) w.configure(bad);
+        eqObj(Boolean.FALSE, w.enabled());
+        w.configure("1 60 90 1");
+        eq(0, floored(w, 'D', 10f, 30f, 0, 500));
+        eq(0, floored(w, 'D', 95f, 30f, 500, 3000)); // a launch is not the point here
+        eq(0, floored(w, 'D', 95f, null, 3000, 5000)); // speed unknown but required
+        eq(1, floored(w, 'D', 95f, 80f, 5000, 7000));
+        eq(1, floored(w, 'D', 10f, 60f, 7000, 7100) + floored(w, 'D', 95f, 60f, 7100, 9000)); // at the limit itself
+        w.configure("1 0 90 1"); // left end with "or more": any speed
+        eq(0, floored(w, 'D', 10f, null, 9000, 9100));
+        eq(1, floored(w, 'D', 95f, null, 9100, 11000));
+        w.configure("1 0 90 0"); // left end with "or less": standing still only
+        eq(0, floored(w, 'D', 10f, 1f, 11000, 11100));
+        eq(0, floored(w, 'D', 95f, 1f, 11100, 13000));
+        eq(1, floored(w, 'D', 95f, 0f, 13000, 15000));
+        w.configure("1 20 90"); // the 0.5.0 message still means "or less"
+        eq(0, floored(w, 'D', 10f, 80f, 15000, 15100));
+        eq(0, floored(w, 'D', 95f, 80f, 15100, 17000));
+    }
+
+    private static char held(GearAnnouncer a, boolean leverInR, long from, long to) {
+        for (long t = from; t <= to; t++) {
+            char say = a.feed('D', leverInR, t);
+            if (say != 0) return (char) (t - from);
+        }
+        return 0;
+    }
+
+    /** DN8 log of 2026-12-17: the time D showed up on each shift from P to R. */
+    static void leverInReverseHoldsDrive() {
+        int[] dn8 = {417, 437, 449, 458, 612, 620, 621, 636, 638, 642, 650, 672, 720, 864, 1082};
+        int[] wrong = new int[2];
+        for (int lag : dn8) {
+            for (int k = 0; k < 2; k++) { // lever seen, lever missing: D waits only 0.45 s, for type A and B alike
+                GearAnnouncer a = new GearAnnouncer();
+                a.feed('P', 0);
+                a.feed('P', 450);
+                if (held(a, k == 0, 1000, 1000 + lag) != 0) wrong[k]++;
+                a.feed('R', 1001 + lag);
+                eq('R', a.feed('R', 1251 + lag));
+            }
+        }
+        eq(0, wrong[0]);
+        eq(12, wrong[1]); // why the lever must be read on DN8
+        GearAnnouncer stuck = new GearAnnouncer(); // a lever signal that stays at R must not silence D for good
+        stuck.feed('P', 0);
+        stuck.feed('P', 450);
+        eq(1500, held(stuck, true, 1000, 9000));
+    }
+
+    static void texts() {
+        com.digilog.gearvoice.UiLang u = null;
+        eqObj("시속 20km 이하에서 악셀을 90% 이상 밟으면 안내합니다.", u.accelSummary(20, 90, false, true));
+        eqObj("속도와 상관없이 악셀을 90% 이상 밟으면 안내합니다.", u.accelSummary(120, 90, false, true));
+        eqObj("시속 60km 이상에서 악셀을 90% 이상 밟으면 안내합니다.", u.accelSummary(60, 90, true, true));
+        eqObj("속도와 상관없이 악셀을 90% 이상 밟으면 안내합니다.", u.accelSummary(0, 90, true, true));
+        eqObj("Speaks when the pedal is at 90% or more at 60 km/h or faster.", u.accelSummary(60, 90, true, false));
+        eqObj("20 km/h 이하", u.accelValue(false, 20, false, true));
+        eqObj("60 km/h 이상", u.accelValue(false, 60, true, true));
+        eqObj("0 km/h 이하", u.accelValue(false, 0, false, true)); // standing still only
+        eqObj("120 km/h 이상", u.accelValue(false, 120, true, true));
+        eqObj("Any speed", u.accelValue(false, 120, false, false));
+        eqObj("Any speed", u.accelValue(false, 0, true, false));
+        eqObj("변속 안내와 급출발 경고가 모두 B. 특수 방식으로 나옵니다. (이 차의 외장 앰프에 맞춰 자동 선택)", u.soundSummary(true, true, true));
+        eqObj("Gear voice and launch warning both use A. Standard.", u.soundSummary(false, false, false));
+        eqObj("이 차의 엠비언트 신호를 아직 읽을 수 없어 색을 바꾸지 않습니다", u.ambStatus(true, "unknown", true));
+        eqObj("꺼짐 · 차량 원래 색상 유지", u.ambStatus(false, "unknown", true));
+        eqObj(Boolean.FALSE, u.externalAmp()); // no SystemProperties on the host
+    }
+
+    static void leverParsing() {
+        String sorento = "D/VRService(  672): mGearEClutch = -1, mGearInhibit = -1, mGearTCU = -1, mGearHTCU = %d, mGearHDCT = -1, mGearVCU = -1";
+        for (int v : new int[]{0, 5, 6, 7}) eqObj(v, ReverseLogTail.parseLever(String.format(sorento, v)));
+        eqObj(-1, ReverseLogTail.parseLever(String.format(sorento, -1)));
+        eqObj(-1, ReverseLogTail.parseLever(String.format(sorento, 15)));
+        eqObj(7, ReverseLogTail.parseLever("D/VRService(  584): mGearInhibit = 7"));
+        eqObj(7, ReverseLogTail.parseLever("D/VRService(  584): mGearEClutch = -1, mGearInhibit = 7, mGearTCU = 0, mGearHTCU = -1"));
+        eqObj(-1, ReverseLogTail.parseLever("D/VRService(  584): mGearEClutch = -1, mGearInhibit = -1, mGearTCU = 5, mGearHTCU = 7"));
+        eqObj(null, ReverseLogTail.parseLever("I/VRService(  672): getVRStatus : 0"));
+        eqObj(null, ReverseLogTail.parseLever("D/MicomAudioService(  581): onReverseStatus : true"));
+        eqObj(null, ReverseLogTail.parseLever(null));
+    }
+
+    static void leverOnlyVetoes() {
+        eq('D', GearReader.veto('R', 0, null, 5)); // the camera came on by itself
+        eq('D', GearReader.veto('N', 0, 0, 5));
+        eq('R', GearReader.veto('R', 0, 1, 5)); // a real reverse event outranks the lever
+        eq('R', GearReader.veto('R', 0, null, 7));
+        eq('R', GearReader.veto('R', 0, null, null));
+        eq('N', GearReader.veto('N', 0, 0, 6));
+        eq('D', GearReader.veto('D', 0, 0, 7)); // never announces by itself
+        eq('P', GearReader.veto('P', 1, 0, 5));
+        eq(0, GearReader.veto((char) 0, 0, 0, 5));
+    }
+
+    static void randomPackAndColors() {
+        for (int last = 1; last <= 8; last++) {
+            boolean[] seen = new boolean[9];
+            for (int i = 0; i < 2000; i++) {
+                int p = VoicePrefs.randomPack(last, new java.util.Random(i));
+                if (p < 1 || p > 8 || p == last) throw new AssertionError("random " + p + " after " + last);
+                seen[p] = true;
+            }
+            int kinds = 0;
+            for (boolean s : seen) if (s) kinds++;
+            eq(7, kinds);
+        }
+        eq(64, VoicePrefs.PALETTE.length);
+        eq(0, VoicePrefs.clampChoice(0));
+        eq(8, VoicePrefs.clampChoice(99));
+        for (int c : VoicePrefs.DEFAULT_COLORS) {
+            boolean found = false;
+            for (int q : VoicePrefs.PALETTE) found |= q == c;
+            eqObj(Boolean.TRUE, found);
+        }
+    }
+
+    private static void rgb(String want, int[] got) {
+        eqObj(want, java.util.Arrays.toString(got));
     }
 
     private static void eq(int want, int got) {

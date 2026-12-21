@@ -1,0 +1,28 @@
+[nemesis]
+version=1.2
+id=digilog.gear-voice
+name=GearVoice
+favicon=icon.png
+type=application,service
+package-version=@VERSION@
+short-desc="기어 음성 · 엠비언트 · 급출발 경고, NEMESIS 단독 실행"
+detailed-desc="Gen5W 헤드유닛용 기어 음성 안내 앱입니다. HMG-API 없이 NEMESIS 단독으로 구동됩니다. 기어별 음성 8종과 랜덤, 기어별 엠비언트 색상(순정 엠비언트 차량), 급출발 경고(속도 이하/이상 선택), 차량에 맞춘 소리 종류 자동 선택, 한/영 자동 전환. 차량 볼륨과 엠비언트 밝기는 바꾸지 않습니다. 0.5.0 위에 덮어 설치 가능, 0.4.1·0.6.x는 먼저 제거. 제작: Digilog-ELM"
+os="any"
+models="any"
+depends="!hmgapi.gear-voice,!hmgapi.mq4-gear-voice"
+preinstall=scripts/preinstall.sh
+postinstall=scripts/postinstall.sh
+preuninstall=scripts/preuninstall.sh
+
+[app.0]
+kind=apk
+path=app/GearVoice.apk
+package=com.digilog.gearvoice
+component=com.digilog.gearvoice/.MainActivity
+
+[service.0]
+name=gear-voice-svc
+kind=sh
+path=bin/run-svc.sh
+uid=root
+mode=restart
