@@ -11,7 +11,8 @@ import java.util.regex.Pattern;
  *   "D/MicomAudioService(  581): onReverseStatus : true"
  *   "D/MicomAudioService(  581): onReverseStatus : false"
  *
- * The same tail also picks up the ambient light's status frames and the shift lever, which have no getter or callback a shell process can use. VRService logs the lever each time the daemon polls
+ * The same tail also picks up the ambient light's status frames, ignition changes, the driver's door and the shift
+ * lever, which have no getter or callback a shell process can use. VRService logs the lever each time the daemon polls
  * isGearNState, so on those cars the lines double as a heartbeat: none for HUNG_POLLS polls means the tail hangs.
  *
  * Unlike IPgsService.isReverseStatus() — which stays true while Rear View Keep-On keeps the backup
@@ -19,11 +20,15 @@ import java.util.regex.Pattern;
  * actual physical R gear transition within ~10 ms on Hyundai/Kia/Genesis Gen5W head units.
  */
 final class ReverseLogTail {
+    private static final String DOOR_TAG = "ivi_welcome_driver_door_opened";
+
     interface Listener {
         void onReverseEvent(boolean reverse);
 
         /** @param live false while lines logged before this tail started are being replayed */
         void onAmbientStatus(int[] bytes, boolean live);
+
+        void onDriverDoorOpened();
     }
 
     private static final long REPLAY_MS = 1500L;
@@ -32,6 +37,7 @@ final class ReverseLogTail {
     private static final Pattern LEVER = Pattern.compile("mGear(\\w+) = (-?\\d+)");
 
     private final Listener listener;
+    private volatile Integer ignition = null;
     private volatile boolean running = true;
     private volatile Boolean reverseState = null;
     private Thread thread;
@@ -103,7 +109,7 @@ final class ReverseLogTail {
                         pollsSinceBeat = 0;
                         p = Runtime.getRuntime().exec(new String[]{
                                 "logcat", "-v", "brief", "-b", "main", "-b", "system", "-b", "events", "-s",
-                                "MicomAudioService:D", "SystemService:D", "VRService:D"
+                                "MicomAudioService:D", "SystemService:D", "UsageLoggingService:I", "VRService:D", DOOR_TAG + ":I"
                         });
                         process = p;
                         BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"));
@@ -120,6 +126,14 @@ final class ReverseLogTail {
                             int[] sml = AmbientControl.parseLogLine(line);
                             if (sml != null) {
                                 listener.onAmbientStatus(sml, !replaying());
+                                continue;
+                            }
+                            if (line.contains("UsageLoggingService") && line.contains("onIgnitionChanged : ")) {
+                                ignition = line.trim().endsWith("true") ? 1 : 0;
+                                continue;
+                            }
+                            if (line.contains(DOOR_TAG)) {
+                                if (line.trim().endsWith(": 1") && !(restarted && replaying())) listener.onDriverDoorOpened();
                                 continue;
                             }
                             Boolean parsed = parseLine(line);
@@ -153,6 +167,11 @@ final class ReverseLogTail {
         }, "gear-voice-revlog");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /** Last logged ignition change, or null when none was logged since boot. */
+    Integer ignition() {
+        return ignition;
     }
 
     /**

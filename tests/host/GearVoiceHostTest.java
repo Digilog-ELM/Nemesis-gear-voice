@@ -23,6 +23,8 @@ public final class GearVoiceHostTest {
         attenuationNeverAmplifies();
         packAndGearValidation();
         localeDetectionAndDefaultPacks();
+        startDelayRange();
+        randomStartNeverRepeats();
         fastHoldsPerGear();
         reverseLagNeverSaysDrive();
         ambientStatusDecoding();
@@ -30,6 +32,14 @@ public final class GearVoiceHostTest {
         ambientRefusedAndUnsupported();
         ambientOwnerMenuChangeIsKept();
         ambientQuietUntilAppConnects();
+        startSoundNormal();
+        startSoundRemote();
+        startSoundAtBoot();
+        startSoundRemoteDoorOrScreen();
+        beltReminder();
+        beltSurvivesBadReadings();
+        startNeedsCarOnlyWhilePending();
+        beltOnlyReadInDrive();
         launchWarning();
         leverInReverseHoldsDrive();
         texts();
@@ -239,6 +249,63 @@ public final class GearVoiceHostTest {
         return a;
     }
 
+    static void startDelayRange() {
+        eq(0, VoicePrefs.clampDelaySec(-1));
+        eq(1, VoicePrefs.clampDelaySec(1));
+        eq(2, VoicePrefs.clampDelaySec(9));
+    }
+
+    static void randomStartNeverRepeats() {
+        java.util.Random rnd = new java.util.Random(1);
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        String last = "";
+        for (int i = 0; i < 500; i++) {
+            String id = VoicePrefs.randomStart(last, rnd);
+            eqObj(Boolean.FALSE, id.equals(last));
+            seen.add(last = id);
+        }
+        eq(VoicePrefs.START_SOUNDS.length, seen.size());
+    }
+
+    /** The daemon skips the start sound's readings then: that must never change what plays. */
+    static void startNeedsCarOnlyWhilePending() {
+        java.util.Random rnd = new java.util.Random(1);
+        StartTrigger all = new StartTrigger(), lazy = new StartTrigger();
+        int skipped = 0, played = 0;
+        Integer ign = 0, power = 2, screen = 0, remote = 0;
+        char gear = 'P';
+        for (long t = 20000; t < 60000000; t += 300) {
+            if (rnd.nextInt(100) == 0) ign = rnd.nextInt(9) == 0 ? null : (Integer) rnd.nextInt(2);
+            if (rnd.nextInt(30) == 0) power = rnd.nextInt(3);
+            if (rnd.nextInt(30) == 0) screen = rnd.nextInt(2);
+            if (rnd.nextInt(60) == 0) remote = rnd.nextInt(2);
+            if (rnd.nextInt(60) == 0) gear = "PPPRND".charAt(rnd.nextInt(6));
+            if (rnd.nextInt(80) == 0) {
+                all.onDriverDoorOpened(t);
+                lazy.onDriverDoorOpened(t);
+            }
+            String want = all.feed(ign, power, screen, remote, gear, t), got = null;
+            if (lazy.needsCar(ign)) got = lazy.feed(ign, power, screen, remote, gear, t);
+            else skipped++;
+            eqObj(String.valueOf(want), String.valueOf(got));
+            if (want != null) played++;
+        }
+        eqObj(Boolean.TRUE, skipped > 50000 && played > 100);
+    }
+
+    /** The daemon reads no belt outside D. */
+    static void beltOnlyReadInDrive() {
+        BeltWatch b = new BeltWatch();
+        int n = 0;
+        for (long t = 0; t < 9000; t += 300) n += b.feed('D', 0, 0, 1, t);
+        for (long t = 9000; t < 18000; t += 300) n += b.feed('R', null, null, null, t);
+        for (long t = 18000; t < 27000; t += 300) n += b.feed('D', 0, 0, 1, t);
+        eq(1, n); // no repeat after parking back and forth
+        for (long t = 27000; t < 30000; t += 300) n += b.feed('P', null, null, null, t);
+        for (long t = 30000; t < 39000; t += 300) n += b.feed('D', 0, 0, 1, t);
+        eq(2, n);
+    }
+
     static void fastHoldsPerGear() {
         char[] to = {'P', 'R', 'N', 'D'};
         int[] hold = {150, 250, 350, 450};
@@ -435,6 +502,145 @@ public final class GearVoiceHostTest {
         rgb("[439, 484, 508]", c.saved);
     }
 
+    private static int plays(StartTrigger t, Integer ign, Integer power, Integer remote, char gear, long from, long to) {
+        String s = events(t, ign, power, null, remote, gear, from, to);
+        return s.isEmpty() ? 0 : s.split(",").length;
+    }
+
+    private static String events(StartTrigger t, Integer ign, Integer power, Integer screen, Integer remote, char gear,
+                                 long from, long to) {
+        StringBuilder sb = new StringBuilder();
+        for (long u = from; u < to; u += 300) {
+            String e = t.feed(ign, power, screen, remote, gear, u);
+            if (e != null) sb.append(sb.length() == 0 ? "" : ",").append(e);
+        }
+        return sb.toString();
+    }
+
+    /** The owner's car: opening the driver's door after a remote start lights the screen only seconds later. */
+    static void startSoundRemoteDoorOrScreen() {
+        for (int remote = 0; remote < 2; remote++) { // the remote flag may be missing
+            StartTrigger t = new StartTrigger();
+            eqObj("", events(t, 1, 0, 0, remote, 'P', 30000, 180000)); // booted, dark, nobody in
+            t.onDriverDoorOpened(180000);
+            eqObj("", events(t, 1, 0, 0, remote, 'P', 180000, 180900));
+            eqObj("START DOOR", events(t, 1, 0, 0, remote, 'P', 181000, 184000));
+            eqObj("START LATE", events(t, 1, 0, 1, remote, 'P', 184000, 300000));
+
+            t = new StartTrigger(); // no door signal
+            eqObj("", events(t, 1, 2, 0, remote, 'P', 30000, 180000));
+            eqObj("START", events(t, 1, 0, 1, remote, 'P', 180000, 300000));
+
+            t = new StartTrigger(); // shifted before the screen came on
+            eqObj("", events(t, 1, 0, 0, remote, 'P', 30000, 180000));
+            eqObj("", events(t, 1, 0, 1, remote, 'D', 180000, 300000));
+        }
+        StartTrigger t = new StartTrigger();
+        eqObj("START", events(t, 1, 0, 1, 0, 'P', 30000, 100000));
+        eqObj("", events(t, 1, 0, 0, 0, 'D', 100000, 110000)); // screen switched off and on while driving
+        eqObj("", events(t, 1, 0, 1, 0, 'P', 110000, 120000));
+        eqObj("", events(t, 0, 2, 0, 0, 'P', 120000, 130000));
+        t.onDriverDoorOpened(130000); // getting out
+        eqObj("", events(t, 0, 2, 0, 0, 'P', 130000, 200000));
+        eqObj("START", events(t, 1, 0, 1, 0, (char) 0, 200000, 203000)); // gear not reported yet
+        eqObj("", events(t, 0, 2, 0, 0, 'P', 203000, 208000));
+        eqObj("START", events(t, 1, 0, 1, 0, 'P', 208000, 230000)); // off and on again within seconds
+    }
+
+    static void startSoundNormal() {
+        StartTrigger t = new StartTrigger();
+        eq(0, plays(t, 0, 0, 0, 'P', 20000, 60000));
+        eq(0, plays(t, 1, 0, 0, 'P', 60000, 60800));
+        eq(0, plays(t, 1, 2, 0, 'P', 60800, 62000)); // power drop while cranking
+        eq(1, plays(t, 1, 0, 0, 'P', 62000, 200000));
+        eq(0, plays(t, 1, 0, 0, 'D', 200000, 210000));
+        eq(0, plays(t, 1, 0, 0, 'P', 210000, 220000));
+        eq(0, plays(t, 0, 0, 0, 'P', 220000, 230000));
+        eq(1, plays(t, 1, 0, 0, 'P', 230000, 240000));
+        eq(0, plays(t, 0, 0, 0, 'P', 300000, 301000));
+        eq(0, plays(t, 1, 0, 0, 'P', 301000, 301400));
+        eq(0, plays(t, 1, 0, 0, 'D', 301400, 330000)); // shifted at once
+        eq(0, plays(t, null, null, null, 'P', 330000, 340000));
+    }
+
+    static void startSoundRemote() {
+        StartTrigger t = new StartTrigger();
+        eq(0, plays(t, 0, 2, 0, 'P', 100000, 110000));
+        eq(0, plays(t, 1, 2, 1, 'P', 110000, 400000)); // nobody in, screen off
+        eq(1, plays(t, 1, 0, 1, 'P', 400000, 410000)); // driver's door switched the head unit on
+        eq(0, plays(t, 1, 0, 0, 'P', 410000, 500000));
+        eq(0, plays(t, 0, 2, 0, 'P', 500000, 900000));
+        StartTrigger battery = new StartTrigger();
+        eq(0, plays(battery, 0, 2, 0, 'P', 100000, 110000));
+        eq(0, plays(battery, 1, 5, 1, 'P', 110000, 200000));
+        eq(1, plays(battery, 1, 1, 1, 'P', 200000, 210000));
+
+        eq(0, plays(t, 1, 0, 1, 'P', 900000, 901000)); // a head unit that stays on during remote start
+        eq(0, plays(t, 1, 2, 1, 'P', 901000, 902200)); // cranking
+        eq(0, plays(t, 1, 0, 1, 'P', 902200, 1200000));
+        t.onDriverDoorOpened(1200000);
+        eq(1, plays(t, 1, 0, 1, 'P', 1200000, 1210000));
+
+        eq(0, plays(t, 0, 2, 0, 'P', 1300000, 1400000));
+        eq(0, plays(t, 1, 2, 1, 'P', 1400000, 2000000)); // timed out without anyone
+        eq(0, plays(t, 0, 2, 0, 'P', 2000000, 2100000));
+        t.onDriverDoorOpened(2100000);
+        eq(0, plays(t, 0, 0, 0, 'P', 2100000, 2110000));
+        eq(1, plays(t, 1, 0, 0, 'P', 2110000, 2120000)); // ordinary start afterwards
+    }
+
+    static void startSoundAtBoot() {
+        StartTrigger early = new StartTrigger();
+        eq(1, plays(early, 1, 0, 0, 'P', 24000, 60000));
+        StartTrigger late = new StartTrigger(); // service restarted mid-drive
+        eq(0, plays(late, 1, 0, 0, 'P', 600000, 700000));
+        StartTrigger remote = new StartTrigger();
+        eq(0, plays(remote, 1, 0, 1, 'P', 24000, 300000));
+        StartTrigger door = new StartTrigger();
+        door.onDriverDoorOpened(24000);
+        eq(1, plays(door, 1, 0, 1, 'P', 24200, 60000));
+    }
+
+    private static int warn(BeltWatch b, char gear, int drv, int pax, int occ, long from, long to) {
+        int sum = 0;
+        for (long t = from; t < to; t += 300) sum += b.feed(gear, drv, pax, occ, t);
+        return sum;
+    }
+
+    static void beltReminder() {
+        BeltWatch b = new BeltWatch();
+        eq(0, warn(b, 'P', 0, 0, 1, 0, 9000));
+        eq(0, warn(b, 'R', 0, 0, 1, 9000, 18000));
+        eq(0, warn(b, 'D', 0, 0, 1, 18000, 20900)); // not three seconds yet
+        eq(1, warn(b, 'D', 0, 0, 1, 21000, 60000));
+        eq(0, warn(b, 'R', 0, 0, 1, 60000, 69000));
+        eq(0, warn(b, 'D', 0, 0, 1, 69000, 90000)); // parking back and forth: no repeat
+        eq(0, warn(b, 'D', 1, 0, 1, 90000, 99000));
+        eq(1, warn(b, 'D', 0, 0, 1, 99000, 120000)); // released while driving
+        eq(0, warn(b, 'P', 0, 0, 1, 120000, 123000));
+        eq(1, warn(b, 'D', 0, 0, 1, 123000, 150000)); // set off again without it
+        eq(0, warn(b, 'D', 1, 0, 1, 150000, 153000));
+        eq(0, warn(b, 'D', 1, 0, 2, 153000, 154500)); // seat contact flicker
+        eq(0, warn(b, 'D', 1, 0, 1, 154500, 160000));
+        eq(2, warn(b, 'D', 1, 0, 2, 160000, 180000));
+        BeltWatch both = new BeltWatch();
+        eq(3, warn(both, 'D', 0, 0, 2, 0, 9000));
+        eq(0, both.feed('D', null, null, null, 9300));
+        BeltWatch reverse = new BeltWatch(); // R reads as D for up to 615 ms
+        eq(0, warn(reverse, 'D', 0, 0, 1, 0, 700));
+        eq(0, warn(reverse, 'R', 0, 0, 1, 700, 9000));
+    }
+
+    static void beltSurvivesBadReadings() {
+        BeltWatch b = new BeltWatch();
+        int n = 0, bag = 0;
+        for (long t = 0; t < 60000; t += 300) n += b.feed('D', t % 10200 == 0 ? null : 0, 1, 1, t);
+        eq(1, n);
+        BeltWatch c = new BeltWatch();
+        for (long t = 0; t < 60000; t += 300) bag += c.feed('D', 1, 0, t / 6000 % 2 == 0 ? 2 : 1, t);
+        eq(2, bag); // once (2 = passenger)
+    }
+
     private static int floored(AccelWatch w, char gear, Float pedal, Float speed, long from, long to) {
         int n = 0;
         for (long t = from; t < to; t += 100) if (w.feed(gear, pedal, speed, t)) n++;
@@ -543,8 +749,8 @@ public final class GearVoiceHostTest {
         eqObj("120 km/h 이상", u.accelValue(false, 120, true, true));
         eqObj("Any speed", u.accelValue(false, 120, false, false));
         eqObj("Any speed", u.accelValue(false, 0, true, false));
-        eqObj("변속 안내와 급출발 경고가 모두 B. 특수 방식으로 나옵니다. (이 차의 외장 앰프에 맞춰 자동 선택)", u.soundSummary(true, true, true));
-        eqObj("Gear voice and launch warning both use A. Standard.", u.soundSummary(false, false, false));
+        eqObj("모든 소리가 B. 특수 방식으로 나옵니다. (이 차의 외장 앰프에 맞춰 자동 선택)", u.soundSummary(true, true, true));
+        eqObj("All sounds use A. Standard.", u.soundSummary(false, false, false));
         eqObj("이 차의 엠비언트 신호를 아직 읽을 수 없어 색을 바꾸지 않습니다", u.ambStatus(true, "unknown", true));
         eqObj("꺼짐 · 차량 원래 색상 유지", u.ambStatus(false, "unknown", true));
         eqObj(Boolean.FALSE, u.externalAmp()); // no SystemProperties on the host

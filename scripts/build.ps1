@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$Version = "0.5.1"
+$Version = "0.6.9"
 $PkgId = "digilog.gear-voice"
 
 if (-not $AndroidHome) {

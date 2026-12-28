@@ -21,15 +21,15 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Root Dalvik service started by NEMESIS ([service.0]) for GearVoice (v0.5.1), no HMG-API involved.
+ * Root Dalvik service started by NEMESIS ([service.0]) for GearVoice (v0.6.9), no HMG-API involved.
  *  - Universal Gen5W gear sensing: combines ISystemService P, real physical R (ReverseLogTail / ISystemService),
  *    com.hkmc.vr.isGearNState, and HSCAN fallback (immune to Rear View Keep-On sticking PGS reverse=1).
- *  - Pushes live STATE, SAY and ACC lines to VoiceService over abstract socket @digilog-gear-voice. While the
+ *  - Pushes live STATE, SAY, BELT, START and ACC lines to VoiceService over abstract socket @digilog-gear-voice. While the
  *    app is not connected, all but STATE go through "am startservice" instead: slower, but never lost.
  *  - Never flush() a LocalSocket: on Android 4.4 it blocks until the other side has read everything, and two sides
  *    greeting each other wait forever.
  *  - Properly closes accepted LocalSocket FDs on KitKat to avoid EMFILE leaks.
- *  - Sends the gear's ambient colour (AmbientControl), and ACC events the app turns into sound.
+ *  - Sends the gear's ambient colour (AmbientControl), and START / BELT / ACC events the app turns into sound.
  *  - Those run on their own thread so their Binder calls never hold up the gear voice.
  *  - Never touches any Android or head-unit volume, nor the ambient light's brightness.
  */
@@ -74,6 +74,8 @@ public final class GearVoiceDaemon {
     private final List<Client> clients = new ArrayList<Client>();
     private volatile String lastStateLine = "STATE ?|?|init\n";
     private volatile String lastLampLine = "LAMP wait\n";
+    private final StartTrigger startTrigger = new StartTrigger();
+    private final BeltWatch beltWatch = new BeltWatch();
     private final AccelWatch accelWatch = new AccelWatch();
     private int pedalMax; // car thread only
     private final AmbientControl ambient = new AmbientControl(new AmbientControl.Lamp() {
@@ -116,11 +118,17 @@ public final class GearVoiceDaemon {
                 log("lamp status " + Arrays.toString(bytes) + " -> " + Arrays.toString(rgb) + (live ? "" : " (old)"));
                 if (hasLamp) ambient.onStatus(rgb, live, SystemClock.elapsedRealtime());
             }
+
+            @Override
+            public void onDriverDoorOpened() {
+                log("driver door opened");
+                startTrigger.onDriverDoorOpened(SystemClock.elapsedRealtime());
+            }
         });
     }
 
     private void run() {
-        log("started v0.5.1 (fd=" + openFdCount() + ") platform=" + sysProp("ro.board.platform") + " model=" + sysProp("ro.product.device")
+        log("started v0.6.9 (fd=" + openFdCount() + ") platform=" + sysProp("ro.board.platform") + " model=" + sysProp("ro.product.device")
                 + " lamp=" + hasLamp);
         waitForBoot();
         startServer();
@@ -234,7 +242,7 @@ public final class GearVoiceDaemon {
                             if (off) {
                                 if (hasLamp) ambient.tick(false, (char) 0, now);
                             } else {
-                                car(settledGear, now);
+                                car(liveGear, settledGear, now);
                                 logRawChanges(carReader, loggedRaw);
                             }
                         }
@@ -264,13 +272,26 @@ public final class GearVoiceDaemon {
         }
     }
 
-    /** Ambient colour. Car thread only. */
-    private void car(char settled, long now) {
+    /** Start sound, seat belt reminder and ambient colour. Car thread only; asks the car only what is needed right now. */
+    private void car(char gear, char settled, long now) {
+        Integer ign = reverseTail.ignition();
+        if (ign == null) ign = carReader.ignition();
+        boolean starting = startTrigger.needsCar(ign);
+        Integer power = hasLamp || starting ? carReader.powerStatus() : null;
+        // ignition changes replayed from the log are old; at boot they are exactly what we want
+        if (starting && (!reverseTail.replaying() || (!reverseTail.restarted() && now < StartTrigger.BOOT_WINDOW_MS))) {
+            String start = startTrigger.feed(ign, power, carReader.screen(), carReader.remoteEngine(), gear, now);
+            if (start != null) send(start);
+        }
+
+        boolean drive = gear == 'D'; // the only gear it warns in
+        int seats = beltWatch.feed(gear, drive ? carReader.driverBelt() : null, drive ? carReader.passengerBelt() : null,
+                drive ? carReader.occupancy() : null, now);
+        if (seats != 0) send("BELT " + seats);
+
         if (!hasLamp) return; // no ambient light: never send the car anything about it
         if (new File(STOP_FLAG).exists()) ambient.disable();
-        Integer power = carReader.powerStatus();
-        boolean powered = power == null || power == 0 || power == 1; // 0 = accessory on, 1 = switched on from the battery
-        ambient.tick(powered, settled, now);
+        ambient.tick(StartTrigger.isOn(power), settled, now);
         String lamp = ambient.result(now);
         if ("unknown".equals(lamp) && "1".equals(sysProp("persist.sys.usmAmbientLight"))) lamp = "usm";
         String line = "LAMP " + lamp + "\n";

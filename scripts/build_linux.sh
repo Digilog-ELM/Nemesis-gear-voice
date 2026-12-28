@@ -11,7 +11,7 @@ ANDROID_JAR="${ANDROID_JAR:-$SDK/platforms/android-34/android.jar}"
 D8="${D8:-$BT/lib/d8.jar}"
 APKSIGNER="${APKSIGNER:-$BT/lib/apksigner.jar}"
 
-VERSION="0.5.1"
+VERSION="0.6.9"
 PKG_ID="digilog.gear-voice"
 APP_PKG="com.digilog.gearvoice"
 
@@ -248,6 +248,12 @@ HT="$B/host-test-classes"
 mkdir -p "$HT"
 "${JC[@]}" -cp "$SC:$AW/classes:$ANDROID_JAR" -d "$HT" tests/host/GearVoiceHostTest.java
 java -cp "$HT:$SC:$AW/classes:$ANDROID_JAR" com.digilog.gearvoice.svc.GearVoiceHostTest
+
+# The real VoiceService on a fake clock and speaker (tests/fakes stands in for Android)
+FT="$B/chime-test-classes"
+mkdir -p "$FT"
+"${JC[@]}" -cp "$ANDROID_JAR" -d "$FT" $(find tests/fakes -name '*.java') app/java/com/digilog/gearvoice/{VoiceService,VoicePrefs,UiLang}.java "$AW"/gen/com/digilog/gearvoice/R.java
+java -cp "$FT:$ANDROID_JAR" com.digilog.gearvoice.ChimeTest
 
 echo
 echo "BUILD SUCCEEDED (v$VERSION standalone)"
