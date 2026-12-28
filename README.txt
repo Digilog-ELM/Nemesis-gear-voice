@@ -8,13 +8,12 @@
 - Runs standalone on NEMESIS (HMG-API is NOT required)
 
 [Before Installing]
-- The package list icon needs NEMESIS 1.17 or newer. If NEMESIS refuses the
-  package, use the installer with "noicon" in its name.
+- The package list icon needs NEMESIS 1.17 or newer.
 - Using 0.5.0 or 0.5.1? Just install over it. Your settings stay.
 
   ************************************************************
-  *  USING 0.4.1 (HMG-API) OR 0.6.0-0.6.3? UNINSTALL FIRST!  *
-  *  This version cannot be installed over them.             *
+  *  USING 0.4.1 (HMG-API) OR OLDER? UNINSTALL IT FIRST!     *
+  *  This version cannot be installed over it.               *
   ************************************************************
   NEMESIS Manager -> the old GearVoice -> Uninstall
   Settings start fresh, so choose them again after installing.
