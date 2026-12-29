@@ -5,12 +5,14 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,8 +23,8 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 /**
- * 1920x720 (1280x480dp @ 240dpi) landscape automotive settings screen for GearVoice v0.5.1.
- *  - Four pages: gear voice, ambient colours, sound type, sudden launch warning.
+ * Landscape automotive settings screen for GearVoice v0.7.0, drawn for 1920x720 and scaled to any other size (fitScreen).
+ *  - Five pages: gear voice + reverse chime, ambient colours, seat belt reminder + start sound, sudden launch warning, sound type.
  *  - Automatic Korean / English UI matching AVN system language (persist.sys.language / Locale).
  *  - 8 selectable voice packs per gear (D/R/N/P), with dedicated Play button and Apply-to-All.
  *  - Selecting a gear card switches editing target WITHOUT auto-playing; Play or Pack button previews immediately.
@@ -56,18 +58,27 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
     private VoiceService service;
     private boolean bound;
     private boolean ko;
+    private boolean tall;
     private boolean hasAmbient;
     private int selectedGearIdx = 0; // default: D
     private int page = 0;
     private int colorGearIdx = 0;
-    private final Button[] tabBtns = new Button[4];
-    private final View[] pages = new View[4];
+    private final Button[] tabBtns = new Button[5];
+    private final View[] pages = new View[5];
     private Button btnRandom;
     private Button btnAmb;
     private TextView tvAmbStat;
     private final LinearLayout[] colorGearViews = new LinearLayout[4];
     private final View[] colorDots = new View[4];
     private final View[] swatches = new View[VoicePrefs.PALETTE.length];
+    private Button btnReverse;
+    private Button btnBelt;
+    private final Button[] seatBtns = new Button[2];
+    private final Button[] beltBtns = new Button[VoicePrefs.BELT_PACKS.length];
+    private Button btnStart;
+    private final Button[] startBtns = new Button[VoicePrefs.START_SOUNDS.length + 1];
+    private final Button[] startRemoteBtns = new Button[2];
+    private final Button[] startDelayBtns = new Button[VoicePrefs.MAX_DELAY_SEC + 1];
     private final LinearLayout[] soundCards = new LinearLayout[2]; // A, B
     private final TextView[] soundStates = new TextView[2];
     private TextView tvSoundSum;
@@ -116,6 +127,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         ko = UiLang.isKorean();
         hasAmbient = UiLang.hasAmbient();
         prefs = new VoicePrefs(this);
+        fitScreen();
         startService(new Intent(this, VoiceService.class));
         setContentView(buildUi());
         refreshAllControls();
@@ -129,6 +141,12 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
             return;
         }
         refreshAllControls();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        fitScreen(); // Android has just put its own density back
     }
 
     @Override
@@ -153,6 +171,15 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
     }
 
     // ---- UI Construction ----
+
+    /** Scales every dp and sp so the whole page fits; squarer 8" screens get a narrower, taller page to keep the text large. */
+    private void fitScreen() {
+        DisplayMetrics m = getResources().getDisplayMetrics();
+        tall = m.heightPixels * 2 > m.widthPixels;
+        m.density = tall ? Math.min(m.widthPixels / 960f, m.heightPixels / 540f)
+                : Math.min(m.widthPixels / 1280f, m.heightPixels / 480f);
+        m.scaledDensity = m.density;
+    }
 
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
@@ -182,8 +209,9 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
 
         pages[0] = body;
         pages[1] = hasAmbient ? buildAmbientPage() : new View(this);
-        pages[2] = buildSoundPage();
+        pages[2] = buildBeltStartPage();
         pages[3] = buildAccelPage();
+        pages[4] = buildSoundPage();
         FrameLayout stack = new FrameLayout(this);
         for (View p : pages) stack.addView(p, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -217,8 +245,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(16), dp(8), dp(16), dp(8));
-        bar.setBackground(roundRect(PANEL, BORDER, dp(12)));
+        LinearLayout tabs = tall ? new LinearLayout(this) : bar;
 
         // Left: App Title + version + subtitle
         LinearLayout titleBox = new LinearLayout(this);
@@ -236,7 +263,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         titleRow.addView(tvTitle);
 
         TextView tvVer = new TextView(this);
-        tvVer.setText("v0.5.1");
+        tvVer.setText("v0.7.0");
         tvVer.setTextColor(ACCENT);
         tvVer.setTextSize(11.5f);
         tvVer.setTypeface(Typeface.DEFAULT_BOLD);
@@ -261,7 +288,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         for (int i = 0; i < tabBtns.length; i++) {
             final int index = i;
             Button t = makeButton(UiLang.tab(i, ko), 13);
-            t.setPadding(dp(12), 0, dp(12), 0);
+            t.setPadding(dp(11), 0, dp(11), 0);
             t.setSingleLine(true);
             t.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -272,9 +299,9 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
             tabBtns[i] = t;
             if (i == 1 && !hasAmbient) t.setVisibility(View.GONE);
             LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-            tLp.rightMargin = dp(i == tabBtns.length - 1 ? 9 : 5);
-            bar.addView(t, tLp);
+                    tall ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), tall ? 1f : 0f);
+            tLp.rightMargin = dp(i < tabBtns.length - 1 ? 5 : tall ? 0 : 9);
+            tabs.addView(t, tLp);
         }
 
         // Live gear badge
@@ -299,7 +326,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         tvConnBadge.setTypeface(Typeface.DEFAULT_BOLD);
         tvConnBadge.setSingleLine(true);
         tvConnBadge.setEllipsize(TextUtils.TruncateAt.END);
-        tvConnBadge.setMaxWidth(dp(205));
+        tvConnBadge.setMaxWidth(dp(127));
         tvConnBadge.setPadding(dp(10), dp(6), dp(10), dp(6));
         tvConnBadge.setBackground(roundRect(CARD_INNER, BORDER, dp(8)));
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
@@ -314,6 +341,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
             public void onClick(View v) {
                 prefs.setMasterEnabled(!prefs.isMasterEnabled());
                 updateMasterButton();
+                if (service != null) service.updateChime();
             }
         });
         LinearLayout.LayoutParams masterLp = new LinearLayout.LayoutParams(dp(132), dp(40));
@@ -349,7 +377,13 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         bar.addView(tvSig, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        return bar;
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(16), dp(8), dp(16), dp(8));
+        header.setBackground(roundRect(PANEL, BORDER, dp(12)));
+        header.addView(bar);
+        if (tall) header.addView(tabs, row(ViewGroup.LayoutParams.WRAP_CONTENT, 0f, dp(8)));
+        return header;
     }
 
     private LinearLayout buildGearColumn() {
@@ -524,11 +558,11 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
             rowLayout.setOrientation(LinearLayout.HORIZONTAL);
             for (int c = 0; c < 4; c++) {
                 final int packNum = row * 4 + c + 1;
-                Button btn = makeButton("", 13);
+                Button btn = makeButton("", tall ? 12 : 13);
                 btn.setGravity(Gravity.CENTER);
                 btn.setSingleLine(false);
                 btn.setMaxLines(2);
-                btn.setPadding(dp(8), dp(6), dp(8), dp(6));
+                btn.setPadding(dp(tall ? 2 : 8), dp(6), dp(tall ? 2 : 8), dp(6));
                 btn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -657,9 +691,49 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         ftLp.topMargin = dp(4);
         volPanel.addView(footerRow, ftLp);
 
-        col.addView(volPanel, new LinearLayout.LayoutParams(
+        LinearLayout bottom = new LinearLayout(this);
+        if (tall) {
+            bottom.setOrientation(LinearLayout.VERTICAL);
+            bottom.addView(volPanel);
+            bottom.addView(buildReversePanel(), row(ViewGroup.LayoutParams.WRAP_CONTENT, 0f, dp(8)));
+        } else {
+            bottom.addView(volPanel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams revLp = new LinearLayout.LayoutParams(dp(333), ViewGroup.LayoutParams.MATCH_PARENT);
+            revLp.leftMargin = dp(10);
+            bottom.addView(buildReversePanel(), revLp);
+        }
+        col.addView(bottom, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return col;
+    }
+
+    private View buildReversePanel() {
+        LinearLayout panel = pagePanel();
+        panel.setPadding(dp(14), dp(8), dp(14), dp(8));
+        LinearLayout head = panelHead(panel, UiLang.reverseTitle(ko), label(UiLang.reverseSub(ko), 11f, MUTED));
+        Button play = makeButton(UiLang.playBtn(ko), 12);
+        play.setBackground(roundRect(CARD_INNER, BORDER, dp(8)));
+        play.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (service != null) service.previewChime();
+            }
+        });
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(72), dp(34));
+        playLp.rightMargin = dp(6);
+        head.addView(play, playLp);
+        btnReverse = makeButton("", 12);
+        btnReverse.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.setReverseChime(!prefs.isReverseChime());
+                toggleLook(btnReverse, prefs.isReverseChime());
+                if (service != null) service.updateChime();
+            }
+        });
+        head.addView(btnReverse, new LinearLayout.LayoutParams(dp(60), dp(34)));
+        panel.addView(volumeRow("reverse"), row(0, 1f, dp(4)));
+        return panel;
     }
 
     private LinearLayout pagePanel() {
@@ -811,6 +885,139 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         }
     }
 
+    private View buildBeltStartPage() {
+        LinearLayout body = new LinearLayout(this);
+
+        LinearLayout belt = pagePanel();
+        LinearLayout head = panelHead(belt, UiLang.beltTitle(ko), label(UiLang.beltSub(ko), 11.5f, MUTED));
+        btnBelt = makeButton("", 12);
+        btnBelt.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.setBelt(!prefs.isBelt());
+                refreshBeltStart();
+            }
+        });
+        head.addView(btnBelt, new LinearLayout.LayoutParams(dp(60), dp(38)));
+
+        LinearLayout seats = new LinearLayout(this);
+        for (int i = 0; i < 2; i++) {
+            final boolean passenger = i == 1;
+            LinearLayout seat = new LinearLayout(this);
+            seat.setGravity(Gravity.CENTER_VERTICAL);
+            seat.setPadding(dp(12), 0, dp(10), 0);
+            seat.setBackground(roundRect(CARD_INNER, BORDER, dp(10)));
+            LinearLayout text = new LinearLayout(this);
+            text.setOrientation(LinearLayout.VERTICAL);
+            text.addView(label(UiLang.seat(passenger, ko), 13.5f, TEXT));
+            text.addView(label(UiLang.seatSub(passenger, ko), 11f, MUTED));
+            seat.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            seatBtns[i] = makeButton("", 12);
+            seatBtns[i].setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    prefs.setBeltSeat(passenger, !prefs.isBeltSeat(passenger));
+                    refreshBeltStart();
+                }
+            });
+            seat.addView(seatBtns[i], new LinearLayout.LayoutParams(dp(60), dp(38)));
+            seats.addView(seat, cell(i == 0 ? 0 : dp(8)));
+        }
+        belt.addView(seats, row(dp(56), 0f, dp(10)));
+        belt.addView(label(UiLang.beltVoice(ko), 13.5f, TEXT), row(ViewGroup.LayoutParams.WRAP_CONTENT, 0f, dp(8)));
+
+        for (int r = 0; r < 2; r++) {
+            LinearLayout line = new LinearLayout(this);
+            for (int c = 0; c < 3; c++) {
+                final int i = r * 3 + c;
+                final int pack = VoicePrefs.BELT_PACKS[i];
+                beltBtns[i] = choice((i + 1) + ". " + UiLang.packName(pack, ko), new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        prefs.setBeltPack(pack);
+                        if (service != null) service.previewClip("belt/" + pack);
+                        refreshBeltStart();
+                    }
+                });
+                if (tall) beltBtns[i].setTextSize(13f);
+                line.addView(beltBtns[i], cell(c == 0 ? 0 : dp(8)));
+            }
+            belt.addView(line, row(0, 1f, dp(8)));
+        }
+        belt.addView(volumeRow("belt"), row(dp(28), 0f, dp(10)));
+        LinearLayout.LayoutParams beltLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.56f);
+        beltLp.rightMargin = dp(12);
+        body.addView(belt, beltLp);
+
+        LinearLayout start = pagePanel();
+        head = panelHead(start, UiLang.startTitle(ko), label(UiLang.startSub(ko), 11.5f, MUTED));
+        btnStart = makeButton("", 12);
+        btnStart.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.setStart(!prefs.isStart());
+                refreshBeltStart();
+            }
+        });
+        head.addView(btnStart, new LinearLayout.LayoutParams(dp(60), dp(38)));
+        LinearLayout line = null;
+        for (int i = 0; i < startBtns.length; i++) {
+            final boolean random = i == VoicePrefs.START_SOUNDS.length;
+            final String id = random ? VoicePrefs.RANDOM_START : VoicePrefs.START_SOUNDS[i];
+            if (i % 2 == 0) {
+                line = new LinearLayout(this);
+                start.addView(line, row(0, 1f, dp(i == 0 ? 10 : 8)));
+            }
+            startBtns[i] = choice(random ? UiLang.random(ko) : Character.toUpperCase(id.charAt(0)) + id.substring(1), new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    prefs.setStartSound(id);
+                    if (service != null) service.previewStart();
+                    refreshBeltStart();
+                }
+            });
+            line.addView(startBtns[i], cell(i % 2 == 0 ? 0 : dp(8)));
+        }
+        start.addView(volumeRow("start"), row(dp(28), 0f, dp(10)));
+        LinearLayout remote = new LinearLayout(this);
+        remote.setGravity(Gravity.CENTER_VERTICAL);
+        remote.addView(label(UiLang.startRemote(ko), 13.5f, TEXT),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        for (int i = 0; i < 2; i++) {
+            final boolean door = i == 0;
+            startRemoteBtns[i] = makeButton(UiLang.startRemoteBtn(door, ko), 12);
+            startRemoteBtns[i].setSingleLine(true);
+            startRemoteBtns[i].setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    prefs.setStartAtDoor(door);
+                    refreshBeltStart();
+                }
+            });
+            remote.addView(startRemoteBtns[i], fixedWidthLp(104, 6));
+        }
+        start.addView(remote, row(dp(36), 0f, dp(8)));
+        LinearLayout delay = new LinearLayout(this);
+        delay.setGravity(Gravity.CENTER_VERTICAL);
+        delay.addView(label(UiLang.startDelay(ko), 13.5f, TEXT),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        for (int i = 0; i < startDelayBtns.length; i++) {
+            final int sec = i;
+            startDelayBtns[i] = makeButton(UiLang.startDelayBtn(i, ko), 12);
+            startDelayBtns[i].setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    prefs.setStartDelaySec(sec);
+                    refreshBeltStart();
+                }
+            });
+            delay.addView(startDelayBtns[i], fixedWidthLp(56, 6));
+        }
+        start.addView(delay, row(dp(36), 0f, dp(8)));
+        body.addView(start, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f));
+        return body;
+    }
+
     private View buildSoundPage() {
         LinearLayout panel = pagePanel();
         panelHead(panel, UiLang.soundTitle(ko), label(UiLang.soundSub(ko), 15f, MUTED));
@@ -883,12 +1090,14 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
                 }
             });
             top.addView(accelDirBtns[i], fixedWidthLp(70, i == 0 ? 14 : 7));
+            if (tall) accelDirBtns[i].getLayoutParams().height = dp(48);
         }
-        TextView value = label("", 31f, ACCENT);
+        TextView value = label("", tall ? 21f : 31f, ACCENT);
         value.setTypeface(Typeface.DEFAULT_BOLD);
-        value.setGravity(Gravity.RIGHT);
+        value.setGravity(tall ? Gravity.RIGHT | Gravity.CENTER_VERTICAL : Gravity.RIGHT);
         accelValues[pedal ? 1 : 0] = value;
         top.addView(value, cell(dp(12)));
+        top.setBaselineAligned(!tall);
         card.addView(top, row(0, 1f, 0));
 
         LinearLayout ctl = new LinearLayout(this);
@@ -997,7 +1206,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         for (int i = 0; i < accelBtns.length; i++) mark(accelBtns[i], i + 1 == prefs.getAccelVoice());
     }
 
-    /** @param kind "accel"; only ever turns that sound down */
+    /** @param kind "reverse", "belt", "start" or "accel"; only ever turns that sound down */
     private View volumeRow(final String kind) {
         LinearLayout line = new LinearLayout(this);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -1034,6 +1243,19 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         return b;
     }
 
+    private void refreshBeltStart() {
+        toggleLook(btnBelt, prefs.isBelt());
+        for (int i = 0; i < 2; i++) toggleLook(seatBtns[i], prefs.isBeltSeat(i == 1));
+        for (int i = 0; i < beltBtns.length; i++) mark(beltBtns[i], VoicePrefs.BELT_PACKS[i] == prefs.getBeltPack());
+        toggleLook(btnStart, prefs.isStart());
+        for (int i = 0; i < startBtns.length; i++) {
+            String id = i == VoicePrefs.START_SOUNDS.length ? VoicePrefs.RANDOM_START : VoicePrefs.START_SOUNDS[i];
+            mark(startBtns[i], id.equals(prefs.getStartSound()));
+        }
+        for (int i = 0; i < 2; i++) mark(startRemoteBtns[i], prefs.isStartAtDoor() == (i == 0));
+        for (int i = 0; i < startDelayBtns.length; i++) mark(startDelayBtns[i], i == prefs.getStartDelaySec());
+    }
+
     private LinearLayout.LayoutParams fixedWidthLp(int widthDp, int leftDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 dp(widthDp), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -1049,6 +1271,8 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         refreshAllGearCards();
         refreshGearSelectionAndPacks();
         refreshDaemonState();
+        toggleLook(btnReverse, prefs.isReverseChime());
+        refreshBeltStart();
         refreshSound();
         refreshAccel();
     }

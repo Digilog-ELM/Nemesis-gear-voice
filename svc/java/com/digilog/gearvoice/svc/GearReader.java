@@ -36,6 +36,12 @@ final class GearReader {
     private static final String JAR_HSCAN = "/system/framework/com.hkmc.ext.hcan.jar";
     private static final String SVC_POWER = "com.hkmc.micom.power";
     private static final String IFACE_POWER = "com.hkmc.power.IMicomPowerService";
+    private static final String SVC_BCM = "com.hkmc.micom.bcm";
+    private static final String IFACE_BCM = "com.hkmc.bcm.IBCMService";
+    private static final String SVC_MODE = "com.hkmc.micom.mode";
+    private static final String IFACE_MODE = "com.hkmc.mode.IModeManager";
+    private static final String SVC_TMU = "com.hkmc.micom.tmu";
+    private static final String IFACE_TMU = "com.hkmc.tmu.ITMUService";
 
     /** A no-argument int/boolean Binder method whose name mentions gear/reverse/power. */
     static final class Probe {
@@ -60,7 +66,7 @@ final class GearReader {
     private final List<Probe> allFound = new ArrayList<Probe>();
     private final List<Probe> activeProbes = new ArrayList<Probe>();
     private ClassLoader hscanLoader;
-    private Probe powerStatus;
+    private Probe ignition, powerStatus, screen, remoteEngine, driverBelt, passengerBelt, occupancy;
     private int smlRequestCode = -1, smlRgbCode = -1, pedalCode = -1, speedCode = -1;
     private Probe pStatus, sysReverse, pgsReverse, nState, position, hscanPosition, powerOff;
 
@@ -141,12 +147,19 @@ final class GearReader {
         addUnique(activeProbes, position);
 
         ClassLoader base = GearReader.class.getClassLoader();
+        ignition = makeProbe(SVC_BCM, IFACE_BCM, "getIGNStatus", true, base);
         powerStatus = makeProbe(SVC_POWER, IFACE_POWER, "getPowerStatus", false, base);
+        screen = makeProbe(SVC_MODE, IFACE_MODE, "isScreenOn", true, base);
+        remoteEngine = makeProbe(SVC_TMU, IFACE_TMU, "getRemoteEngineStatus", false, base);
+        driverBelt = makeProbe(SVC_HSCAN, IFACE_HSCAN, "getDrvStBltSwSta", false, hscanClassLoader());
+        passengerBelt = makeProbe(SVC_HSCAN, IFACE_HSCAN, "getAsstStBltSwSta", false, hscanClassLoader());
+        occupancy = makeProbe(SVC_HSCAN, IFACE_HSCAN, "getOccupancy", false, hscanClassLoader());
         smlRequestCode = txCode(IFACE_SYSTEM, "requestSMLStatus", base);
         smlRgbCode = txCode(IFACE_SYSTEM, "setSMLRGB", base);
         pedalCode = txCode(IFACE_HSCAN, "getAccelPdlVal", hscanClassLoader());
         speedCode = txCode(IFACE_HSCAN, "getCarSpeed", hscanClassLoader());
-        log.add("car power=" + label(powerStatus)
+        log.add("car ign=" + label(ignition) + " power=" + label(powerStatus) + " screen=" + label(screen) + " remote=" + label(remoteEngine)
+                + " belts=" + label(driverBelt) + "," + label(passengerBelt) + " occ=" + label(occupancy)
                 + " sml=" + smlRequestCode + "/" + smlRgbCode + " pedal=" + pedalCode + " speed=" + speedCode);
 
         sourceSummary = buildSourceSummary();
@@ -207,9 +220,37 @@ final class GearReader {
 
     // ---- readings besides the gear; every value also lands in lastRaw so the daemon log shows each change ----
 
+    Integer ignition() {
+        return logged(ignition);
+    }
+
     /** 0 = head unit on. */
     Integer powerStatus() {
         return logged(powerStatus);
+    }
+
+    /** 1 = the screen is lit. */
+    Integer screen() {
+        return logged(screen);
+    }
+
+    /** 1 = engine running from a remote start. */
+    Integer remoteEngine() {
+        return logged(remoteEngine);
+    }
+
+    /** 1 = buckled, 0 = not. */
+    Integer driverBelt() {
+        return logged(driverBelt);
+    }
+
+    Integer passengerBelt() {
+        return logged(passengerBelt);
+    }
+
+    /** 1 = driver only, 2 = driver and passenger. */
+    Integer occupancy() {
+        return logged(occupancy);
     }
 
     private Integer logged(Probe p) {

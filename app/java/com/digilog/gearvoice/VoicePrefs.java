@@ -4,20 +4,26 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * Persistent settings for GearVoice v0.5.1:
+ * Persistent settings for GearVoice v0.7.0:
  *  - Master ON/OFF
  *  - Per-gear (P/R/N/D) ON/OFF
  *  - Per-gear (P/R/N/D) voice pack selection (1..8, or 0 = a different one each time)
- *  - Per-gear ambient colour, sudden launch warning, sound type with its wait for D
+ *  - Per-gear ambient colour, reverse chime, seat belt reminder, start sound, sudden launch warning, sound type
  *  - Locale-aware initial default pack (1 = Girl KO on Korean AVN, 6 = Female ENG on English AVN)
- *  - App-only attenuation volume for gear voice and launch warning (0..100%, NEVER amplifies and NEVER changes system/head-unit volume)
+ *  - App-only attenuation volume for each kind of sound (0..100%, NEVER amplifies and NEVER changes system/head-unit volume)
  */
 public final class VoicePrefs {
     private static final String PREFS_NAME = "gear_voice_prefs";
     private static final String KEY_MASTER = "master_enabled";
     private static final String KEY_VOLUME = "volume_percent";
+    public static final int MAX_DELAY_SEC = 2;
     public static final int PACK_COUNT = 8;
     public static final int RANDOM_PACK = 0;
+    /** Voice packs that have a seat belt recording. */
+    public static final int[] BELT_PACKS = {1, 4, 5, 6, 7, 8};
+    public static final String[] START_SOUNDS = {"cobra", "m5", "magic", "opti", "trans"};
+    public static final String RANDOM_START = "random";
+    public static final String REVERSE_CLIP = "reverse/1";
     /** The 64 colours of the car's own picker; it ignores any other. */
     public static final int[] PALETTE = {
             0x1043f4, 0x102ef2, 0x1020ef, 0x211cef, 0x2f1cef, 0x401cef, 0x521cef, 0x641cef,
@@ -100,7 +106,7 @@ public final class VoicePrefs {
         sp.edit().putInt(KEY_VOLUME, clampPercent(percent)).apply();
     }
 
-    /** 0..100, attenuation only. @param kind "accel" */
+    /** 0..100, attenuation only. @param kind "reverse", "belt", "start" or "accel" */
     public int getVolumePercent(String kind) {
         return clampPercent(sp.getInt(kind + "_volume", 100));
     }
@@ -111,6 +117,12 @@ public final class VoicePrefs {
 
     public int volumeFor(String clip) {
         return clip.startsWith("pack") ? getVolumePercent() : getVolumePercent(clip.substring(0, clip.indexOf('/')));
+    }
+
+    public static int clampDelaySec(int sec) {
+        if (sec < 0) return 0;
+        if (sec > MAX_DELAY_SEC) return MAX_DELAY_SEC;
+        return sec;
     }
 
     /** Pure attenuation gain in [0.0f, 1.0f]. Never exceeds 1.0f. */
@@ -126,6 +138,13 @@ public final class VoicePrefs {
 
     public static int clampChoice(int pack) {
         return pack == RANDOM_PACK ? RANDOM_PACK : clampPack(pack);
+    }
+
+    /** Any start sound but the one played last. */
+    public static String randomStart(String last, java.util.Random rnd) {
+        String id;
+        do id = START_SOUNDS[rnd.nextInt(START_SOUNDS.length)]; while (id.equals(last));
+        return id;
     }
 
     /** Any pack but the one played last. */
@@ -157,6 +176,78 @@ public final class VoicePrefs {
 
     public void resetColors() {
         sp.edit().remove("color_d").remove("color_r").remove("color_n").remove("color_p").apply();
+    }
+
+    // ---- reverse chime ----
+
+    public boolean isReverseChime() {
+        return sp.getBoolean("reverse_chime", false);
+    }
+
+    public void setReverseChime(boolean on) {
+        sp.edit().putBoolean("reverse_chime", on).apply();
+    }
+
+    // ---- seat belt reminder ----
+
+    public boolean isBelt() {
+        return sp.getBoolean("belt", true);
+    }
+
+    public void setBelt(boolean on) {
+        sp.edit().putBoolean("belt", on).apply();
+    }
+
+    public boolean isBeltSeat(boolean passenger) {
+        return sp.getBoolean(passenger ? "belt_passenger" : "belt_driver", true);
+    }
+
+    public void setBeltSeat(boolean passenger, boolean on) {
+        sp.edit().putBoolean(passenger ? "belt_passenger" : "belt_driver", on).apply();
+    }
+
+    public int getBeltPack() {
+        return sp.getInt("belt_pack", BELT_PACKS[0]);
+    }
+
+    public void setBeltPack(int pack) {
+        sp.edit().putInt("belt_pack", pack).apply();
+    }
+
+    // ---- start sound ----
+
+    public boolean isStart() {
+        return sp.getBoolean("start", false);
+    }
+
+    public void setStart(boolean on) {
+        sp.edit().putBoolean("start", on).apply();
+    }
+
+    /** One of START_SOUNDS, or RANDOM_START. */
+    public String getStartSound() {
+        return sp.getString("start_sound", START_SOUNDS[0]);
+    }
+
+    public void setStartSound(String id) {
+        sp.edit().putString("start_sound", id).apply();
+    }
+
+    /** Remote start: true = when the driver's door opens, false = when the screen lights up. */
+    public boolean isStartAtDoor() {
+        return sp.getBoolean("start_at_door", false);
+    }
+
+    public void setStartAtDoor(boolean on) {
+        sp.edit().putBoolean("start_at_door", on).apply();
+    }
+
+    public int getStartDelaySec() {
+        return clampDelaySec(sp.getInt("start_delay_sec", 0));
+    }
+
+    public void setStartDelaySec(int sec) {
+        sp.edit().putInt("start_delay_sec", clampDelaySec(sec)).apply();
     }
 
     // ---- sound type ----

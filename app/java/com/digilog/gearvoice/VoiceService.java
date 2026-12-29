@@ -27,11 +27,12 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Plays normalized prerecorded PCM voice clips (assets/voice/pack{1..8}/{p,r,n,d}.pcm, 22,050 Hz mono s16le)
- * over the Micom mix channel (v0.5.1):
+ * over the Micom mix channel (v0.7.0):
  *  - Runs as a foreground service so KitKat LMK does not silently kill it in the background.
- *  - Also plays the sudden launch warning (accel/), and tells the daemon the ambient colours, the launch limits and
- *    how long to wait for D.
- *  - Receives live STATE, SAY, ACC and LAMP lines from the root daemon over abstract socket @digilog-gear-voice.
+ *  - Also plays the seat belt reminder (belt/), start sound (start/) and sudden launch warning (accel/), and tells the
+ *    daemon the ambient colours and the launch limits.
+ *  - Repeats the reverse chime (reverse/) in R whenever nothing else is playing, CHIME_GAP_MS after the last sound.
+ *  - Receives live STATE, SAY, BELT, START, ACC and LAMP lines from the root daemon over abstract socket @digilog-gear-voice.
  *  - Never touches any Android or head-unit volume; app sliders only attenuate gain in [0.0f, 1.0f].
  *  - Opens MicomMix per announcement/preview (with 80 ms settle + 1 retry on busy bus) and closes 700 ms after end.
  *  - Drops a gear clip that the next gear overtakes before its first sound.
@@ -45,6 +46,9 @@ public final class VoiceService extends Service {
     private static final long CLOSE_AFTER_MS = 700L;
     /** Every gear clip starts with at least this much silence. */
     private static final long LEAD_MS = 150L;
+
+    /** Silence between the last sound in R and the first beat of the chime. */
+    private static final long CHIME_GAP_MS = 1000L;
 
     public interface StateListener {
         void onDaemonStateChanged();
@@ -63,6 +67,12 @@ public final class VoiceService extends Service {
     private MicomMix mix;
     private AudioTrack track;
     private Runnable pendingStart;
+    private Runnable pendingSay;
+    private Runnable pendingBelt;
+    private String playing = "";
+    private long busyUntil;
+    private boolean inReverse;  // main thread only
+    private String lastStart = "";
     private char saidGear;      // gear of the last daemon announcement; 0 = none
     private long audibleAt;
     private final Random random = new Random();
@@ -84,7 +94,15 @@ public final class VoiceService extends Service {
         public void run() {
             cancelPendingStart();
             stopTrack();
+            playing = "";
             mix.close();
+        }
+    };
+
+    private final Runnable startChime = new Runnable() {
+        @Override
+        public void run() {
+            if (chimeWanted()) play(VoicePrefs.REVERSE_CLIP, -1);
         }
     };
 
@@ -93,7 +111,7 @@ public final class VoiceService extends Service {
         super.onCreate();
         prefs = new VoicePrefs(this);
         mix = new MicomMix(this);
-        Log.i(TAG, "v0.5.1");
+        Log.i(TAG, "v0.7.0");
         try {
             boolean ko = UiLang.isKorean();
             Notification n = new Notification.Builder(this)
@@ -109,10 +127,16 @@ public final class VoiceService extends Service {
             @Override
             public void run() {
                 // read the voices now so the first announcement does not wait for storage
-                for (int v = 1; v <= VoicePrefs.ACCEL_VOICES; v++) loadClip("accel/" + v);
-                for (int p = 1; p <= VoicePrefs.PACK_COUNT; p++) {
-                    for (char g : "prnd".toCharArray()) loadClip(gearClip(p, g));
+                // only the chosen ones: any other is read when it is picked
+                for (char g : "prnd".toCharArray()) {
+                    int chosen = prefs.getGearPack(g);
+                    for (int p = 1; p <= VoicePrefs.PACK_COUNT; p++) {
+                        if (chosen == p || chosen == VoicePrefs.RANDOM_PACK) loadClip(gearClip(p, g));
+                    }
                 }
+                loadClip("accel/" + prefs.getAccelVoice());
+                loadClip("belt/" + prefs.getBeltPack());
+                loadClip(VoicePrefs.REVERSE_CLIP);
                 listen();
             }
         }, "gear-voice-listen");
@@ -140,7 +164,7 @@ public final class VoiceService extends Service {
     @Override
     public void onDestroy() {
         alive = false;
-        main.removeCallbacks(closeMix);
+        main.removeCallbacksAndMessages(null);
         closeMix.run();
         super.onDestroy();
     }
@@ -183,12 +207,32 @@ public final class VoiceService extends Service {
     public int preview(char gear, int pack) {
         char g = VoicePrefs.normalizeGear(gear);
         int p = pick(g, pack);
+        cancelPendingSay();
         if (g != 0) playClip(gearClip(p, g));
         return p;
     }
 
     public void previewClip(String clip) {
+        cancelPendingSay();
         playClip(clip);
+    }
+
+    public void previewStart() {
+        previewClip("start/" + pickStart());
+    }
+
+    /** Three beats. */
+    public void previewChime() {
+        cancelPendingSay();
+        play(VoicePrefs.REVERSE_CLIP, 2);
+    }
+
+    /** Main thread only (remembers the last start sound). */
+    private String pickStart() {
+        String id = prefs.getStartSound();
+        if (id.equals(VoicePrefs.RANDOM_START)) id = VoicePrefs.randomStart(lastStart, random);
+        lastStart = id;
+        return id;
     }
 
     /** Call after the sound type changed: plays D the new way. */
@@ -265,11 +309,76 @@ public final class VoiceService extends Service {
         if (g == 0 || saidGear == 0 || g == saidGear || SystemClock.uptimeMillis() >= audibleAt) return;
         Log.i(TAG, "drop " + saidGear + ", now " + g);
         saidGear = 0;
+        silence();
+    }
+
+    /** Main thread only. Keeps the channel open for a moment: the next gear follows at once. */
+    private void silence() {
         cancelPendingStart();
         stopTrack();
-        // keep the channel open: the next gear follows at once
+        playing = "";
+        busyUntil = 0L;
         main.removeCallbacks(closeMix);
         main.postDelayed(closeMix, CLOSE_AFTER_MS);
+    }
+
+    private boolean chimeWanted() {
+        return inReverse && prefs.isMasterEnabled() && prefs.isReverseChime();
+    }
+
+    /** Main thread only: the car moved into or out of R. */
+    private void setReverse(boolean reverse) {
+        if (reverse == inReverse) return;
+        inReverse = reverse;
+        updateChime();
+    }
+
+    /** Main thread only. Call after the chime or the master switch changed. */
+    public void updateChime() {
+        boolean chiming = playing.equals(VoicePrefs.REVERSE_CLIP);
+        if (!chimeWanted()) {
+            main.removeCallbacks(startChime);
+            if (chiming) silence();
+        } else if (!chiming) {
+            armChime();
+        }
+    }
+
+    /** Every clip starts with LEAD_MS of silence, so the gap counts from the last sound to the first beat. */
+    private void armChime() {
+        main.removeCallbacks(startChime);
+        if (!chimeWanted()) return;
+        main.postDelayed(startChime, Math.max(0L, busyUntil - SystemClock.uptimeMillis()) + CHIME_GAP_MS - LEAD_MS);
+    }
+
+    /** @param seats 1 driver, 2 passenger, 3 both */
+    private void onDaemonBelt(final int seats) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                boolean wanted = ((seats & 1) != 0 && prefs.isBeltSeat(false))
+                        || ((seats & 2) != 0 && prefs.isBeltSeat(true));
+                if (!prefs.isMasterEnabled() || !prefs.isBelt() || !wanted) {
+                    Log.i(TAG, "skip belt " + seats + " (disabled in app prefs)");
+                    return;
+                }
+                if (pendingBelt != null) main.removeCallbacks(pendingBelt);
+                pendingBelt = new Runnable() {
+                    @Override
+                    public void run() {
+                        long wait = busyUntil - SystemClock.uptimeMillis();
+                        if (wait > 0L) { // something more urgent started meanwhile
+                            main.postDelayed(this, wait);
+                            return;
+                        }
+                        pendingBelt = null;
+                        playClip("belt/" + prefs.getBeltPack());
+                    }
+                };
+                // the gear announcement goes first
+                main.postDelayed(pendingBelt, Math.max(0L, busyUntil - SystemClock.uptimeMillis()));
+            }
+        });
     }
 
     /** The launch warning cannot wait: it cuts off whatever is playing. */
@@ -278,9 +387,56 @@ public final class VoiceService extends Service {
             @Override
             public void run() {
                 if (!prefs.isMasterEnabled() || !prefs.isAccel()) return;
+                cancelPendingSay();
                 playClip("accel/" + prefs.getAccelVoice());
             }
         });
+    }
+
+    private void onDaemonStart(final String when) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!prefs.isMasterEnabled() || !prefs.isStart()) {
+                    Log.i(TAG, "skip start sound (disabled in app prefs)");
+                    return;
+                }
+                // a remote start reports both moments; plain START has no choice
+                if (when.equals(prefs.isStartAtDoor() ? "START LATE" : "START DOOR")) return;
+                announce("start/" + pickStart(), prefs.getStartDelaySec() * 1000L);
+            }
+        });
+    }
+
+    /** Main thread only: the car is being shifted out of P. */
+    private void stopStartSound() {
+        if (!playing.startsWith("start/")) return;
+        cancelPendingSay();
+        main.removeCallbacks(closeMix);
+        closeMix.run();
+        busyUntil = 0L;
+    }
+
+    /** Main thread only. A newer announcement replaces one still waiting. */
+    private void announce(final String clip, long delayMs) {
+        cancelPendingSay();
+        playing = clip;
+        busyUntil = SystemClock.uptimeMillis() + delayMs + MIX_SETTLE_MS + lengthMs(loadClip(clip));
+        pendingSay = new Runnable() {
+            @Override
+            public void run() {
+                pendingSay = null;
+                playClip(clip);
+            }
+        };
+        main.postDelayed(pendingSay, delayMs);
+    }
+
+    private void cancelPendingSay() {
+        if (pendingSay != null) {
+            main.removeCallbacks(pendingSay);
+            pendingSay = null;
+        }
     }
 
     /** Background thread: stays connected to root daemon over @digilog-gear-voice. */
@@ -306,6 +462,12 @@ public final class VoiceService extends Service {
             } finally {
                 daemonConnected = false;
                 daemonOut = null;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        setReverse(false); // nobody left to tell us when R ends
+                    }
+                });
                 notifyUi();
                 try {
                     s.close();
@@ -323,6 +485,10 @@ public final class VoiceService extends Service {
     private void onDaemonLine(String line) {
         if (line.matches("SAY [prnd]")) {
             onDaemonSay(line.charAt(4));
+        } else if (line.matches("BELT [123]")) {
+            onDaemonBelt(line.charAt(5) - '0');
+        } else if (line.equals("START") || line.equals("START DOOR") || line.equals("START LATE")) {
+            onDaemonStart(line);
         } else if (line.equals("ACC")) {
             onDaemonAccel();
         } else if (line.startsWith("LAMP ")) {
@@ -342,7 +508,9 @@ public final class VoiceService extends Service {
         main.post(new Runnable() {
             @Override
             public void run() {
+                if (raw == 'R' || raw == 'N' || raw == 'D') stopStartSound();
                 dropOvertaken(raw);
+                setReverse(raw == 'R');
             }
         });
         notifyUi();
@@ -361,13 +529,22 @@ public final class VoiceService extends Service {
     }
 
     /** Main thread only. Interrupts any clip currently playing. */
-    private void playClip(final String clip) {
+    private void playClip(String clip) {
+        play(clip, 0);
+    }
+
+    /** @param loops how often to repeat it; -1 = until something stops it */
+    private void play(final String clip, final int loops) {
         final byte[] pcm = loadClip(clip);
         if (pcm == null || pcm.length < 2) return;
         main.removeCallbacks(closeMix);
         cancelPendingStart();
         stopTrack();
+        playing = clip;
         saidGear = 0;
+        final long totalMs = loops < 0 ? 0L : lengthMs(pcm) * (loops + 1);
+        busyUntil = SystemClock.uptimeMillis() + MIX_SETTLE_MS + totalMs;
+        if (loops >= 0) armChime();
 
         boolean newlyOpened = false;
         if (!mix.isOpen()) {
@@ -402,13 +579,16 @@ public final class VoiceService extends Service {
                             AudioTrack.MODE_STATIC);
                     t.setStereoVolume(gain, gain);
                     t.write(pcm, 0, pcm.length);
+                    if (loops != 0) t.setLoopPoints(0, pcm.length / 2, loops);
                     t.play();
                     track = t;
                     Log.i(TAG, "play " + clip + " vol=" + percent + "%");
                 } catch (Throwable e) {
                     Log.e(TAG, "play " + clip, e);
                 }
-                main.postDelayed(closeMix, lengthMs(pcm) + CLOSE_AFTER_MS);
+                if (loops < 0) return;
+                // the chime follows on the same channel
+                main.postDelayed(closeMix, totalMs + CLOSE_AFTER_MS + (chimeWanted() ? CHIME_GAP_MS : 0L));
             }
         };
 

@@ -144,7 +144,7 @@ public final class UiLang {
     }
 
     public static String volumeTitle(boolean ko) {
-        return ko ? "기어 음성 크기 (감쇠 전용)" : "Gear Voice Volume (Attenuation Only)";
+        return ko ? "기어 음성 크기" : "Gear Voice Volume";
     }
 
     public static String volumeLabel(int pct, boolean ko) {
@@ -153,9 +153,7 @@ public final class UiLang {
     }
 
     public static String volumeNote(boolean ko) {
-        return ko
-                ? "※ 차량 시스템·알림·내비 볼륨은 절대 변경하지 않습니다."
-                : "* Never modifies car system, notification, or navigation volumes.";
+        return ko ? "차량 볼륨은 바꾸지 않음" : "Car volume stays as is";
     }
 
     public static String connConnecting(boolean ko) {
@@ -193,8 +191,8 @@ public final class UiLang {
     }
 
     public static String tab(int page, boolean ko) {
-        String[] t = ko ? new String[]{"기어 음성", "엠비언트", "소리 종류", "급출발"}
-                : new String[]{"Gear Voice", "Ambient", "Sound Type", "Launch"};
+        String[] t = ko ? new String[]{"기어 음성", "엠비언트", "벨트 · 시동음", "급출발", "소리 종류"}
+                : new String[]{"Gear Voice", "Ambient", "Belt · Start", "Launch", "Sound Type"};
         return t[page];
     }
 
@@ -224,6 +222,63 @@ public final class UiLang {
                 : "On · tap a color to see it for 2 seconds · brightness unchanged";
     }
 
+    public static String reverseTitle(boolean ko) {
+        return ko ? "후진 알림음" : "Reverse Chime";
+    }
+
+    public static String reverseSub(boolean ko) {
+        return ko ? "R 안내 뒤 후진이 끝날 때까지 반복" : "After the R voice, until R ends";
+    }
+
+    public static String beltTitle(boolean ko) {
+        return ko ? "안전벨트 경고" : "Seatbelt Warning";
+    }
+
+    public static String beltSub(boolean ko) {
+        return ko ? "D단에서 벨트가 3초 이상 풀려 있으면 1회"
+                : "Once when unbuckled for 3 seconds in D";
+    }
+
+    public static String seat(boolean passenger, boolean ko) {
+        if (passenger) return ko ? "조수석" : "Passenger";
+        return ko ? "운전석" : "Driver";
+    }
+
+    public static String seatSub(boolean passenger, boolean ko) {
+        if (passenger) return ko ? "사람이 앉아 있을 때만 경고" : "Only when someone is seated";
+        return ko ? "벨트가 풀려 있으면 경고" : "Warns when not buckled";
+    }
+
+    public static String beltVoice(boolean ko) {
+        return ko ? "경고 음성" : "Warning voice";
+    }
+
+    public static String startTitle(boolean ko) {
+        return ko ? "시동음" : "Start Sound";
+    }
+
+    public static String startSub(boolean ko) {
+        return ko ? "차를 켤 때마다 1회 · 변속하면 바로 멈춤"
+                : "Once each time the car turns on · Stops when you shift";
+    }
+
+    public static String startRemote(boolean ko) {
+        return ko ? "원격시동 때" : "Remote start";
+    }
+
+    public static String startRemoteBtn(boolean door, boolean ko) {
+        if (door) return ko ? "문 열고 1초 뒤" : "1s after door";
+        return ko ? "화면 켜질 때" : "Screen on";
+    }
+
+    public static String startDelay(boolean ko) {
+        return ko ? "재생 지연" : "Extra delay";
+    }
+
+    public static String startDelayBtn(int sec, boolean ko) {
+        return sec == 0 ? (ko ? "즉시" : "None") : sec + (ko ? "초" : "s");
+    }
+
     public static String soundTitle(boolean ko) {
         return ko ? "소리 종류" : "Sound Type";
     }
@@ -251,15 +306,15 @@ public final class UiLang {
 
     /** @param auto the owner has not picked a type yet: it follows the car's amplifier */
     public static String soundSummary(boolean special, boolean auto, boolean ko) {
-        String s = ko ? "변속 안내와 급출발 경고가 모두 " + soundName(special, true) + " 방식으로 나옵니다."
-                : "Gear voice and launch warning both use " + soundName(special, false) + ".";
+        String s = ko ? "모든 소리가 " + soundName(special, true) + " 방식으로 나옵니다."
+                : "All sounds use " + soundName(special, false) + ".";
         if (!auto) return s;
         return s + (ko ? " (이 차의 외장 앰프에 맞춰 자동 선택)" : " (picked for this car's amplifier)");
     }
 
     public static String soundNote(boolean ko) {
-        return ko ? "소리가 크면 '기어 음성' 탭에서 줄일 수 있습니다. 둘 다 안 들리면 아직 지원하지 않는 차량입니다."
-                : "Too loud? Lower it in the 'Gear Voice' tab. If neither can be heard, this car is not supported yet.";
+        return ko ? "소리가 크면 각 탭에서 줄일 수 있습니다. 둘 다 안 들리면 아직 지원하지 않는 차량입니다."
+                : "Too loud? Lower it in each tab. If neither can be heard, this car is not supported yet.";
     }
 
     public static String size(boolean ko) {

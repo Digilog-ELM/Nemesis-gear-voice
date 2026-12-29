@@ -1,5 +1,5 @@
 ==============================================================
-  GearVoice v0.5.1 (NEMESIS Standalone) - Gen5W Head Unit
+  GearVoice v0.7.0 (NEMESIS Standalone) - Gen5W Head Unit
   Author: Digilog-ELM | https://blog.naver.com/wing0315
 ==============================================================
 
@@ -8,13 +8,12 @@
 - Runs standalone on NEMESIS (HMG-API is NOT required)
 
 [Before Installing]
-- The package list icon needs NEMESIS 1.17 or newer. If NEMESIS refuses the
-  package, use the installer with "noicon" in its name.
-- Using 0.5.0? Just install over it. Your settings stay.
+- The package list icon needs NEMESIS 1.17 or newer.
+- Using 0.5.0, 0.5.1 or 0.6.9? Just install over it. Your settings stay.
 
   ************************************************************
-  *  USING 0.4.1 (HMG-API) OR 0.6.x? UNINSTALL IT FIRST!     *
-  *  This version cannot be installed over them.             *
+  *  USING 0.4.1 (HMG-API) OR OLDER? UNINSTALL IT FIRST!     *
+  *  This version cannot be installed over it.               *
   ************************************************************
   NEMESIS Manager -> the old GearVoice -> Uninstall
   Settings start fresh, so choose them again after installing.
@@ -25,16 +24,22 @@
 2. Start the car, wait for the head unit to boot, insert the USB and confirm in NEMESIS.
 3. Reboot the head unit once.
 
-[New in v0.5.1]
-- The sound type starts out matched to the car: B on cars with an external
-  amplifier, A on the others. Your own choice always wins.
-- Drive (D) is spoken as fast with B as with A. The D wait setting is gone.
-- The shift lever stops "Drive" from being spoken first when you shift to R.
-- The Ambient tab now shows on cars whose ambient light it missed (Sonata DN8 and others).
-- The launch warning can use "or less" or "or more" for the speed.
+[New in v0.7.0]
+- The settings screen now fits 8-inch as well as 10.25-inch displays.
+- Reverse chime: starts one second after the R voice and repeats at an even beat until you leave R.
+- Seat belt reminder and start sound (5 sounds or Random).
+- Lighter: voices and car signals that are not in use are no longer read.
 
 [Features]
 - Gear voice: 8 voices for each of P/R/N/D, or a different one each time (Random)
+- Reverse chime: stops as soon as you leave R (off at first)
+    * Turn it on at the bottom right of the Gear Voice tab.
+- Seat belt reminder: once when unbuckled for 3 seconds in D (on at first)
+    * 6 voices; driver and passenger can be switched separately.
+- Start sound: 5 sounds or Random, extra delay none/1s/2s (off at first)
+    * Once each time the car turns on; stops when you shift.
+    * If the head unit has to boot, it plays once booting is done.
+    * For a remote start, choose "1s after door" or "Screen on".
 - Sound type: picked for the car; change it if you hear nothing
     * A. Standard: most cars
     * B. Special: cars with an external amplifier (Sonata DN8 and others);
@@ -48,7 +53,7 @@
     * Next to Speed, choose "or less" (pulling away) or "or more" (while driving).
     * Defaults: 20 km/h or less, 90% pedal or more. 3 voices.
     * Speaks again after you ease off the pedal.
-- Volume: gear voice and launch warning can each be turned down.
+- Volume: each kind of sound can be turned down on its own.
 - Korean / English UI follows the head unit language
 
 [Good to Know]
@@ -61,7 +66,8 @@
   * "Can't read this car's ambient signal yet" means colors are left alone.
     Please tell the author your car model.
   * Cars without a factory ambient light, or with an aftermarket one, do not show the tab.
-- The launch warning is an extra reminder, not a safety device. Always follow the cluster warning.
+- The seat belt reminder, launch warning and reverse chime are extra reminders, not safety devices.
+  The reverse chime does not detect obstacles. Always follow the cluster warning.
 
 [Uninstall]
 - Turn Ambient off first to get your own color back.

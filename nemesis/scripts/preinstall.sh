@@ -24,11 +24,11 @@ if [ -n "$OLD" ]; then
     exit 1
 fi
 
-# 0.6.x was signed with another key: Android refuses to replace it, and the old app would stay behind unnoticed
+# 0.6.0 to 0.6.3 were signed with another key: Android refuses to replace it, and the old app would stay behind unnoticed
 case "$(dumpsys package com.digilog.gearvoice 2>/dev/null | grep 'versionCode=')" in
     *versionCode=[1-9]|*versionCode=[1-9]\ *)
-        echo "기존 기어보이스 0.6.x를 먼저 제거한 뒤 다시 설치해 주세요. (서명이 달라 덮어쓸 수 없습니다)"
-        toast "기존 기어보이스 0.6.x를 먼저 제거한 뒤 다시 설치해 주세요"
+        echo "기존 기어보이스 0.6.3 이하를 먼저 제거한 뒤 다시 설치해 주세요. (서명이 달라 덮어쓸 수 없습니다)"
+        toast "기존 기어보이스 0.6.3 이하를 먼저 제거한 뒤 다시 설치해 주세요"
         exit 1 ;;
 esac
 
