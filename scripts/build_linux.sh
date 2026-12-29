@@ -11,7 +11,7 @@ ANDROID_JAR="${ANDROID_JAR:-$SDK/platforms/android-34/android.jar}"
 D8="${D8:-$BT/lib/d8.jar}"
 APKSIGNER="${APKSIGNER:-$BT/lib/apksigner.jar}"
 
-VERSION="0.6.9"
+VERSION="0.7.0"
 PKG_ID="digilog.gear-voice"
 APP_PKG="com.digilog.gearvoice"
 

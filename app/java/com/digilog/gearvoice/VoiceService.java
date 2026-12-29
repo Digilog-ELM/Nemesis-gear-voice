@@ -27,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Plays normalized prerecorded PCM voice clips (assets/voice/pack{1..8}/{p,r,n,d}.pcm, 22,050 Hz mono s16le)
- * over the Micom mix channel (v0.6.9):
+ * over the Micom mix channel (v0.7.0):
  *  - Runs as a foreground service so KitKat LMK does not silently kill it in the background.
  *  - Also plays the seat belt reminder (belt/), start sound (start/) and sudden launch warning (accel/), and tells the
  *    daemon the ambient colours and the launch limits.
@@ -111,7 +111,7 @@ public final class VoiceService extends Service {
         super.onCreate();
         prefs = new VoicePrefs(this);
         mix = new MicomMix(this);
-        Log.i(TAG, "v0.6.9");
+        Log.i(TAG, "v0.7.0");
         try {
             boolean ko = UiLang.isKorean();
             Notification n = new Notification.Builder(this)

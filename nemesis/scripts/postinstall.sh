@@ -33,7 +33,7 @@ case "$(pm path "$PKG" 2>/dev/null)" in
         ;;
 esac
 
-echo "GearVoice v0.6.9 설치 완료"
+echo "GearVoice v0.7.0 설치 완료"
 echo "백그라운드 서비스(gear-voice-svc) 등록 완료"
 echo "헤드유닛을 재부팅하면 자동으로 시작됩니다."
 toast "GearVoice 설치 완료. 재부팅 후 자동 실행됩니다"

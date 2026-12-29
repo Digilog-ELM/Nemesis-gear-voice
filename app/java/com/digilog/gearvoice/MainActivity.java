@@ -5,12 +5,14 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,7 +23,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 /**
- * 1920x720 (1280x480dp @ 240dpi) landscape automotive settings screen for GearVoice v0.6.9.
+ * Landscape automotive settings screen for GearVoice v0.7.0, drawn for 1920x720 and scaled to any other size (fitScreen).
  *  - Five pages: gear voice + reverse chime, ambient colours, seat belt reminder + start sound, sudden launch warning, sound type.
  *  - Automatic Korean / English UI matching AVN system language (persist.sys.language / Locale).
  *  - 8 selectable voice packs per gear (D/R/N/P), with dedicated Play button and Apply-to-All.
@@ -56,6 +58,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
     private VoiceService service;
     private boolean bound;
     private boolean ko;
+    private boolean tall;
     private boolean hasAmbient;
     private int selectedGearIdx = 0; // default: D
     private int page = 0;
@@ -124,6 +127,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         ko = UiLang.isKorean();
         hasAmbient = UiLang.hasAmbient();
         prefs = new VoicePrefs(this);
+        fitScreen();
         startService(new Intent(this, VoiceService.class));
         setContentView(buildUi());
         refreshAllControls();
@@ -137,6 +141,12 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
             return;
         }
         refreshAllControls();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        fitScreen(); // Android has just put its own density back
     }
 
     @Override
@@ -161,6 +171,15 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
     }
 
     // ---- UI Construction ----
+
+    /** Scales every dp and sp so the whole page fits; squarer 8" screens get a narrower, taller page to keep the text large. */
+    private void fitScreen() {
+        DisplayMetrics m = getResources().getDisplayMetrics();
+        tall = m.heightPixels * 2 > m.widthPixels;
+        m.density = tall ? Math.min(m.widthPixels / 960f, m.heightPixels / 540f)
+                : Math.min(m.widthPixels / 1280f, m.heightPixels / 480f);
+        m.scaledDensity = m.density;
+    }
 
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
@@ -226,8 +245,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(16), dp(8), dp(16), dp(8));
-        bar.setBackground(roundRect(PANEL, BORDER, dp(12)));
+        LinearLayout tabs = tall ? new LinearLayout(this) : bar;
 
         // Left: App Title + version + subtitle
         LinearLayout titleBox = new LinearLayout(this);
@@ -245,7 +263,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         titleRow.addView(tvTitle);
 
         TextView tvVer = new TextView(this);
-        tvVer.setText("v0.6.9");
+        tvVer.setText("v0.7.0");
         tvVer.setTextColor(ACCENT);
         tvVer.setTextSize(11.5f);
         tvVer.setTypeface(Typeface.DEFAULT_BOLD);
@@ -281,9 +299,9 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
             tabBtns[i] = t;
             if (i == 1 && !hasAmbient) t.setVisibility(View.GONE);
             LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-            tLp.rightMargin = dp(i == tabBtns.length - 1 ? 9 : 5);
-            bar.addView(t, tLp);
+                    tall ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), tall ? 1f : 0f);
+            tLp.rightMargin = dp(i < tabBtns.length - 1 ? 5 : tall ? 0 : 9);
+            tabs.addView(t, tLp);
         }
 
         // Live gear badge
@@ -359,7 +377,13 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         bar.addView(tvSig, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        return bar;
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(16), dp(8), dp(16), dp(8));
+        header.setBackground(roundRect(PANEL, BORDER, dp(12)));
+        header.addView(bar);
+        if (tall) header.addView(tabs, row(ViewGroup.LayoutParams.WRAP_CONTENT, 0f, dp(8)));
+        return header;
     }
 
     private LinearLayout buildGearColumn() {
@@ -534,11 +558,11 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
             rowLayout.setOrientation(LinearLayout.HORIZONTAL);
             for (int c = 0; c < 4; c++) {
                 final int packNum = row * 4 + c + 1;
-                Button btn = makeButton("", 13);
+                Button btn = makeButton("", tall ? 12 : 13);
                 btn.setGravity(Gravity.CENTER);
                 btn.setSingleLine(false);
                 btn.setMaxLines(2);
-                btn.setPadding(dp(8), dp(6), dp(8), dp(6));
+                btn.setPadding(dp(tall ? 2 : 8), dp(6), dp(tall ? 2 : 8), dp(6));
                 btn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -668,10 +692,16 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
         volPanel.addView(footerRow, ftLp);
 
         LinearLayout bottom = new LinearLayout(this);
-        bottom.addView(volPanel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams revLp = new LinearLayout.LayoutParams(dp(333), ViewGroup.LayoutParams.MATCH_PARENT);
-        revLp.leftMargin = dp(10);
-        bottom.addView(buildReversePanel(), revLp);
+        if (tall) {
+            bottom.setOrientation(LinearLayout.VERTICAL);
+            bottom.addView(volPanel);
+            bottom.addView(buildReversePanel(), row(ViewGroup.LayoutParams.WRAP_CONTENT, 0f, dp(8)));
+        } else {
+            bottom.addView(volPanel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams revLp = new LinearLayout.LayoutParams(dp(333), ViewGroup.LayoutParams.MATCH_PARENT);
+            revLp.leftMargin = dp(10);
+            bottom.addView(buildReversePanel(), revLp);
+        }
         col.addView(bottom, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return col;
@@ -909,6 +939,7 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
                         refreshBeltStart();
                     }
                 });
+                if (tall) beltBtns[i].setTextSize(13f);
                 line.addView(beltBtns[i], cell(c == 0 ? 0 : dp(8)));
             }
             belt.addView(line, row(0, 1f, dp(8)));
@@ -1059,12 +1090,14 @@ public final class MainActivity extends Activity implements VoiceService.StateLi
                 }
             });
             top.addView(accelDirBtns[i], fixedWidthLp(70, i == 0 ? 14 : 7));
+            if (tall) accelDirBtns[i].getLayoutParams().height = dp(48);
         }
-        TextView value = label("", 31f, ACCENT);
+        TextView value = label("", tall ? 21f : 31f, ACCENT);
         value.setTypeface(Typeface.DEFAULT_BOLD);
-        value.setGravity(Gravity.RIGHT);
+        value.setGravity(tall ? Gravity.RIGHT | Gravity.CENTER_VERTICAL : Gravity.RIGHT);
         accelValues[pedal ? 1 : 0] = value;
         top.addView(value, cell(dp(12)));
+        top.setBaselineAligned(!tall);
         card.addView(top, row(0, 1f, 0));
 
         LinearLayout ctl = new LinearLayout(this);

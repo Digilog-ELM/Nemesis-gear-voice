@@ -4,7 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * Persistent settings for GearVoice v0.6.9:
+ * Persistent settings for GearVoice v0.7.0:
  *  - Master ON/OFF
  *  - Per-gear (P/R/N/D) ON/OFF
  *  - Per-gear (P/R/N/D) voice pack selection (1..8, or 0 = a different one each time)

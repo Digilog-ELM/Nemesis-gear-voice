@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Root Dalvik service started by NEMESIS ([service.0]) for GearVoice (v0.6.9), no HMG-API involved.
+ * Root Dalvik service started by NEMESIS ([service.0]) for GearVoice (v0.7.0), no HMG-API involved.
  *  - Universal Gen5W gear sensing: combines ISystemService P, real physical R (ReverseLogTail / ISystemService),
  *    com.hkmc.vr.isGearNState, and HSCAN fallback (immune to Rear View Keep-On sticking PGS reverse=1).
  *  - Pushes live STATE, SAY, BELT, START and ACC lines to VoiceService over abstract socket @digilog-gear-voice. While the
@@ -128,7 +128,7 @@ public final class GearVoiceDaemon {
     }
 
     private void run() {
-        log("started v0.6.9 (fd=" + openFdCount() + ") platform=" + sysProp("ro.board.platform") + " model=" + sysProp("ro.product.device")
+        log("started v0.7.0 (fd=" + openFdCount() + ") platform=" + sysProp("ro.board.platform") + " model=" + sysProp("ro.product.device")
                 + " lamp=" + hasLamp);
         waitForBoot();
         startServer();

@@ -1,5 +1,5 @@
 ==============================================================
-  GearVoice v0.6.9 (NEMESIS Standalone) - Gen5W Head Unit
+  GearVoice v0.7.0 (NEMESIS Standalone) - Gen5W Head Unit
   Author: Digilog-ELM | https://blog.naver.com/wing0315
 ==============================================================
 
@@ -9,7 +9,7 @@
 
 [Before Installing]
 - The package list icon needs NEMESIS 1.17 or newer.
-- Using 0.5.0 or 0.5.1? Just install over it. Your settings stay.
+- Using 0.5.0, 0.5.1 or 0.6.9? Just install over it. Your settings stay.
 
   ************************************************************
   *  USING 0.4.1 (HMG-API) OR OLDER? UNINSTALL IT FIRST!     *
@@ -24,7 +24,8 @@
 2. Start the car, wait for the head unit to boot, insert the USB and confirm in NEMESIS.
 3. Reboot the head unit once.
 
-[New in v0.6.9]
+[New in v0.7.0]
+- The settings screen now fits 8-inch as well as 10.25-inch displays.
 - Reverse chime: starts one second after the R voice and repeats at an even beat until you leave R.
 - Seat belt reminder and start sound (5 sounds or Random).
 - Lighter: voices and car signals that are not in use are no longer read.
